@@ -22,7 +22,7 @@ prede_is_running_score=2.5
 #last_use_score=0
 
 #-489
-pressure_score=0
+#pressure_score=0
 
 #-466
 #bottleneck_score=0

@@ -9,7 +9,7 @@
 #include "x64_back_end.h"
 #include "basic_block.h"
 
-#define use_mc_select2 0
+#define use_mc_select2 1
 
 //extern vector<int> prev_write;
 //extern vector<vector<int>> prev_read;
@@ -574,23 +574,31 @@ static void shorten_live_range(Scope *scp)
 		int s1 = mcs_schedu[i].s1;
 		int s2 = mcs_schedu[i].s2;
 
-		auto src_used_after = [&](int src) -> bool {
-			if (src < 0)
-				return true;
-			for (int k = i + 1; k < first_use; k++)
-			{
-				if (mcs_schedu[k].s1 == src || mcs_schedu[k].s2 == src)
-					return true;
-			}
-			return false;
-		};
+		bool s1_imm = s1 < 0 || (vr_ast(s1)->symb_stamp & SYMB_IMMEDIATE);
+		bool s2_imm = s2 < 0 || (vr_ast(s2)->symb_stamp & SYMB_IMMEDIATE);
 
-		if (!src_used_after(s1) || !src_used_after(s2))
+		int s1_last = -1;
+		int s2_last = -1;
+		for (int k = i + 1; k < n; k++)
+		{
+			if (!s1_imm && (mcs_schedu[k].s1 == s1 || mcs_schedu[k].s2 == s1))
+				s1_last = k;
+			if (!s2_imm && (mcs_schedu[k].s1 == s2 || mcs_schedu[k].s2 == s2))
+				s2_last = k;
+		}
+
+		int p_max = first_use - 1;
+		if (!s1_imm)
+			p_max = std::min(p_max, s1_last);
+		if (!s2_imm)
+			p_max = std::min(p_max, s2_last);
+
+		if (p_max - i <= 2)
 			continue;
 
 		X64mc def_mc = mcs_schedu[i];
 		mcs_schedu.erase(mcs_schedu.begin() + i);
-		mcs_schedu.insert(mcs_schedu.begin() + (first_use - 1), def_mc);
+		mcs_schedu.insert(mcs_schedu.begin() + p_max, def_mc);
 	}
 }
 static void _schedule(Scope *scp)
@@ -605,7 +613,7 @@ static void _schedule(Scope *scp)
 		gen_schdu_chain_latency(bb->mcO1);
 
 		mc_schdu(scp);
-//		shorten_live_range(scp);
+		shorten_live_range(scp);
 	}
 
 	for (Scope *p : scp->clds)

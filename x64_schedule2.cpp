@@ -467,4 +467,3 @@ static void mc_schdu2(Scope *scp)
 	}
 
 }
-
