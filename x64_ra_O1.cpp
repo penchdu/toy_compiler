@@ -75,7 +75,7 @@ int get_pr_wave(BasicBlock *bb, int mc_idx, int expect_pr)
 //	LOG("min_score_vr %s=%%%d score=%.2f \n", vr_name(min_score_vr), min_score_vr, min_score);
 
 	int pr = vr_state[min_score_vr].pr;
-	spill_vr(min_score_vr, bb->mc_alloc_wave);
+	spill_vr(min_score_vr, bb->mc_raO1);
 	return pr;
 }
 
@@ -128,7 +128,7 @@ int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr)
 	assert(victim_pr != -1);
 
 	int vr = pr_state[victim_pr].vr;
-	spill_vr(vr, bb->mc_alloc_wave);
+	spill_vr(vr, bb->mc_raO1);
 	return victim_pr;
 }
 
@@ -225,11 +225,11 @@ void check_pr_vr_consistency()
 
 static int get_pr(int expect, BasicBlock *bb, int mc_idx, int vr, int u)
 {
-	return get_pr(O1, expect, bb->mc_alloc_wave, bb, mc_idx, vr, u);
+	return get_pr(O1, expect, bb->mc_raO1, bb, mc_idx, vr, u);
 }
 static int get_pr_alloc_imm(BasicBlock *bb, int mc_idx, int vr)
 {
-	return get_pr_alloc_imm(O1, bb->mc_alloc_wave, bb, mc_idx, vr);
+	return get_pr_alloc_imm(O1, bb->mc_raO1, bb, mc_idx, vr);
 }
 
 static void swap_operand(X64mc &mc)
@@ -262,7 +262,7 @@ static int update_vr_consume_cnt__check_dead_vr(Scope *scp, X64mc &mc, vector<X6
 
 void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
 {
-	vector<X64mc> &mcs = bb->mc_alloc_wave;
+	vector<X64mc> &mcs = bb->mc_raO1;
 	X64mc mc = schedued;
 	int expect1 = X64PR_MAX;
 	int expect2 = X64PR_MAX;
@@ -379,7 +379,7 @@ void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
 	}
 }
 
-void ra_wave_regular_scope(Scope *scp)
+void ra_O1_regular_scope(Scope *scp)
 {
 	//	LOG("scp %s", scp->name.c_str());
 	BasicBlock *bb = scp->bb;
@@ -416,34 +416,34 @@ void ra_wave_regular_scope(Scope *scp)
 	}
 
 	for (Scope *p : scp->clds)
-		ra_wave_scope(p);
+		ra_O1(p);
 }
-void ra_wave_scope(Scope *scp)
+void ra_O1(Scope *scp)
 {
 	//	LOG("scp %s", scp->name.c_str());
 	scp->consume_cnt_in_bb.clear();
 	scp->consume_cnt_in_bb.resize(vr_size);
 	BasicBlock *bb = scp->bb;
-	bb->mc_alloc_wave.clear();
+	bb->mc_raO1.clear();
 
 	init_wave(bb);
 	gen_wave(bb);
 //	dump_wave(bb);
 
 	if (scp->sem_stamp == SEM_WHILE)
-		ra_wave_while(scp);
+		ra_O1_while(scp);
 	else if (scp->sem_stamp == SEM_CONTINUE || scp->sem_stamp == SEM_BREAK)
-		ra_wave_continue_break_save_vr_state(scp);
+		ra_O1_continue_break_save_vr_state(scp);
 	else if (scp->sem_stamp == SEM_IF)
-		ra_wave_if(scp);
+		ra_O1_if(scp);
 	else
-		ra_wave_regular_scope(scp);
+		ra_O1_regular_scope(scp);
 }
 
 static void elimicate_copy(Scope *scp)
 {
 	BasicBlock *bb = scp->bb;
-	auto &mcs = bb->mc_alloc_wave;
+	auto &mcs = bb->mc_raO1;
 
 	for (int i = 0; i < mcs.size(); i++)
 	{
@@ -461,7 +461,7 @@ static void elimicate_copy(Scope *scp)
 		elimicate_copy(p);
 }
 
-void x64_ra_O1()
+void reg_alloc_O1()
 {
 	find_while_used_outer_symb(&file_scp);
 
@@ -481,7 +481,7 @@ void x64_ra_O1()
 	pr_state.clear();
 	pr_state.resize(X64PR_MAX, {INVALID_VR});
 
-	ra_wave_scope(&file_scp);
+	ra_O1(&file_scp);
 
 	elimicate_copy(&file_scp);
 	check_vr_consume_cnt(&file_scp);

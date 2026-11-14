@@ -281,19 +281,19 @@ int get_pr_alloc_imm(
 
 static int get_pr(BasicBlock *bb, int vr, int u)
 {
-	return get_pr(O0, X64PR_MAX, bb->mc_alloc_O0, bb, -1, vr, u);
+	return get_pr(O0, X64PR_MAX, bb->mc_raO0, bb, -1, vr, u);
 }
 static int get_pr_alloc_imm(BasicBlock *bb, int vr)
 {
-	return get_pr_alloc_imm(O0, bb->mc_alloc_O0, bb, -1, vr);
+	return get_pr_alloc_imm(O0, bb->mc_raO0, bb, -1, vr);
 }
 
-static void _x64_ra_O0(Scope *scp)
+static void ra_O0(Scope *scp)
 {
 	X64mc inst;
 
 	BasicBlock *bb = scp->bb;
-	vector<X64mc> &mcs = bb->mc_alloc_O0;
+	vector<X64mc> &mcs = bb->mc_raO0;
 
 	if (scp->sem_stamp == SEM_FUNC_DEFINE)
 	{
@@ -378,7 +378,7 @@ static void _x64_ra_O0(Scope *scp)
 	}
 
 	for (Scope *p : scp->clds)
-		_x64_ra_O0(p);
+		ra_O0(p);
 }
 
 int align16(int &n)
@@ -445,8 +445,8 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 	BasicBlock *bb = scp->bb;
 	if ((
 	    bb->is_entry_label
-	        || bb->mc_alloc_O0.size()
-	        || bb->mc_alloc_wave.size()
+	        || bb->mc_raO0.size()
+	        || bb->mc_raO1.size()
 	    )
 	    && scp->sem_stamp != SEM_FUNC_DEFINE
 	        )
@@ -456,9 +456,9 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 
 	vector<X64mc> *mc_list;
 	if (asm_file == "a0.s")
-		mc_list = &bb->mc_alloc_O0;
+		mc_list = &bb->mc_raO0;
 	else if (asm_file == "a1.s")
-		mc_list = &bb->mc_alloc_wave;
+		mc_list = &bb->mc_raO1;
 	else
 		ERR("%s", asm_file.c_str());
 
@@ -478,12 +478,12 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 		switch (stamp)
 		{
 		case MC_LI:
-			PRINT_ASM("%s %s, %d", mc_info[stamp].mc_code, pr_name_asm(mc.pr1, mc.s1), mc.const_num);
+			PRINT_ASM("%s %s, %d", mc_info[stamp].code, pr_name_asm(mc.pr1, mc.s1), mc.const_num);
 			print_asm_sem(fp, mc);
 			break;
 
 		case MC_LD:
-			PRINT_ASM("%s %s, dword ptr [rbp - %d]", mc_info[stamp].mc_code,
+			PRINT_ASM("%s %s, dword ptr [rbp - %d]", mc_info[stamp].code,
 			    pr_name_asm(mc.pr1, mc.s1), vr_off(mc.s1));
 			print_asm_sem(fp, mc);
 			break;
@@ -495,7 +495,7 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 			break;
 
 		case MC_ST:
-			PRINT_ASM("%s dword ptr [rbp - %d], %s ", mc_info[stamp].mc_code,
+			PRINT_ASM("%s dword ptr [rbp - %d], %s ", mc_info[stamp].code,
 			    vr_off(mc.s1), pr_name_asm(mc.pr1, mc.s1));
 			print_asm_sem(fp, mc);
 			break;
@@ -503,14 +503,14 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 		case MC_ASSIGN:
 			if (mc.pr_dst != mc.pr1)
 			{
-				PRINT_ASM("%s %s, %s", mc_info[stamp].mc_code, pr_name_asm(mc.pr_dst, mc.dst),
+				PRINT_ASM("%s %s, %s", mc_info[stamp].code, pr_name_asm(mc.pr_dst, mc.dst),
 				    pr_name_asm(mc.pr1, mc.s1));
 				print_asm_sem(fp, mc);
 			}
 			break;
 
 		case MC_NEG:
-			PRINT_ASM("%s %s", mc_info[stamp].mc_code, pr_name_asm(mc.pr1, mc.s1));
+			PRINT_ASM("%s %s", mc_info[stamp].code, pr_name_asm(mc.pr1, mc.s1));
 			print_asm_sem(fp, mc);
 			break;
 
@@ -522,7 +522,7 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 				PRINT_ASM("mov %s, %s", pr_name_asm(mc.pr_dst, mc.dst), pr_name_asm(mc.pr1, mc.s1));
 				print_asm_sem(fp, mc);
 			}
-			PRINT_ASM("%s %s, %s", mc_info[stamp].mc_code,
+			PRINT_ASM("%s %s, %s", mc_info[stamp].code,
 			    pr_name_asm(mc.pr_dst, mc.dst),
 			    pr_name_asm(mc.pr2, mc.s2));
 			print_asm_sem(fp, mc);
@@ -544,7 +544,7 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 			case MC_CMP_GE:
 
 			mc_cmp = fake_cmp_mc_to_real_mc[stamp].mc_cmp;
-			PRINT_ASM("%s %s, %s", mc_info[mc_cmp].mc_code,
+			PRINT_ASM("%s %s, %s", mc_info[mc_cmp].code,
 			    pr_name_asm(mc.pr1, mc.s1),
 			    pr_name_asm(mc.pr2, mc.s2));
 			print_asm_sem(fp, mc);
@@ -552,7 +552,7 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 			if (mc.pr_dst != X64PR_MAX)
 			{
 				mc_set = fake_cmp_mc_to_real_mc[stamp].mc_set;
-				PRINT_ASM("%s %s", mc_info[mc_set].mc_code, pr_name_byte(mc.pr_dst));
+				PRINT_ASM("%s %s", mc_info[mc_set].code, pr_name_byte(mc.pr_dst));
 				print_asm_sem(fp, mc);
 
 				PRINT_ASM("movzx %s, %s", pr_name(mc.pr_dst), pr_name_byte(mc.pr_dst));
@@ -561,7 +561,7 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 			break;
 
 		case MC_TEST:
-			PRINT_ASM("%s %s, %s", mc_info[stamp].mc_code,
+			PRINT_ASM("%s %s, %s", mc_info[stamp].code,
 			    pr_name_asm(mc.pr1, mc.s1),
 			    pr_name_asm(mc.pr1, mc.s1));
 			print_asm_sem(fp, mc);
@@ -587,7 +587,7 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 
 	if (scp->jmp_out != 0)
 	{
-		PRINT_ASM("%s %s \n", mc_info[bb->jmp_mc_stamp].mc_code,
+		PRINT_ASM("%s %s \n", mc_info[bb->jmp_mc_stamp].code,
 		    scp->jmp_out->name.c_str());
 	}
 
@@ -627,11 +627,11 @@ void dump_asm(const string &asm_file)
 #undef PRINT_ASM_HEAD
 #undef PRINT_ASM
 
-void x64_ra_O0()
+void reg_alloc_O0()
 {
 	vr_state.clear();
 	vr_state.resize(vr_size);
 
-	_x64_ra_O0(&file_scp);
+	ra_O0(&file_scp);
 	dump_asm("a0.s");
 }

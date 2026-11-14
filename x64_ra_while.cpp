@@ -30,7 +30,7 @@ int get_swap_pr(BasicBlock *bb)
 	if (swap_pr == X64PR_MAX)
 		swap_pr = X64PR_MAX - 1;
 
-	spill_vr(O1, vr_state, pr_state, pr_state[swap_pr].vr, bb->mc_alloc_wave, "get_swap_pr");
+	spill_vr(O1, vr_state, pr_state, pr_state[swap_pr].vr, bb->mc_raO1, "get_swap_pr");
 	pr_state[swap_pr].vr = INVALID_VR;
 	return swap_pr;
 }
@@ -129,7 +129,7 @@ void while__end_work(Scope *scp)
 	}
 
 	Scope *tail = scp->clds[2];
-	auto &mcs = tail->bb->mc_alloc_wave;
+	auto &mcs = tail->bb->mc_raO1;
 
 	for (int vr = 0; vr < scp->outer_symb_read.size(); vr++)
 	{
@@ -164,7 +164,7 @@ void recover_pr_state(
     vector<PrState> &now_pr_state,
     Scope *tail_scope_to_gen_mc)
 {
-	vector<X64mc> &mcs = tail_scope_to_gen_mc->bb->mc_alloc_wave;
+	vector<X64mc> &mcs = tail_scope_to_gen_mc->bb->mc_raO1;
 	X64mc mc;
 
 	int spilled = 0;
@@ -321,7 +321,7 @@ void recover_pr_state(
 	}
 }
 
-void ra_wave_continue_break_save_vr_state(Scope *scp)
+void ra_O1_continue_break_save_vr_state(Scope *scp)
 {
 //	LOG("%s", scp->name.c_str());
 
@@ -356,7 +356,7 @@ void st_additional_dirty_in_cond(Scope *cond, vector<bool> &additional_dirty, in
 {
 	int meet = 0;
 	int fix = 0;
-	auto &mcs = cond->bb->mc_alloc_wave;
+	auto &mcs = cond->bb->mc_raO1;
 
 	for (int i = 0; i < mcs.size(); i++)
 	{
@@ -444,7 +444,7 @@ void st_additional_dirty_in_tail(Scope *scp,
 		if (!addtional_dirty[vr])
 			continue;
 
-		auto &mcs = scp->bb->mc_alloc_wave;
+		auto &mcs = scp->bb->mc_raO1;
 
 		X64mc mc(MC_ST, vr);
 		mc.pr1 = state[vr].pr;
@@ -463,7 +463,7 @@ void st_additional_dirty(Scope *cond,
 
 	if (dirty_cnt && cond)
 	{
-		auto &mcs = cond->bb->mc_alloc_wave;
+		auto &mcs = cond->bb->mc_raO1;
 		st_additional_dirty_in_cond(cond, additional_dirty, dirty_cnt);
 	}
 
@@ -514,8 +514,8 @@ void move_victim_to_pre_cond(
     vector<int> &vr_referenced,
     vector<int> &vr_victim)
 {
-	auto &mcs_while = while_scp->bb->mc_alloc_wave;
-	auto &mcs = cond_or_body->bb->mc_alloc_wave;
+	auto &mcs_while = while_scp->bb->mc_raO1;
+	auto &mcs = cond_or_body->bb->mc_raO1;
 
 	for (int i = 0; i < mcs.size(); i++)
 	{
@@ -623,8 +623,8 @@ void move_ld_to_pre_cond(
     vector<int> &vr_ld,
     int swap_pr)
 {
-	auto &mcs_while = while_scp->bb->mc_alloc_wave;
-	auto &mcs = cond_or_body->bb->mc_alloc_wave;
+	auto &mcs_while = while_scp->bb->mc_raO1;
+	auto &mcs = cond_or_body->bb->mc_raO1;
 
 	for (int i = 0; i < mcs.size(); i++)
 	{
@@ -743,7 +743,7 @@ void while_move_ld_to_pre_cond(
 //	}
 }
 
-void ra_wave_while(Scope *while_scp)
+void ra_O1_while(Scope *while_scp)
 {
 	//	LOG("scp %s", scp->name.c_str());
 
@@ -800,7 +800,7 @@ void ra_wave_while(Scope *while_scp)
 	pre_cond_vr_state = vr_state;
 	pre_cond_pr_state = pr_state;
 
-	ra_wave_scope(cond);
+	ra_O1(cond);
 
 	int after_cond_swap_pr = get_swap_pr(cond->bb);	// while_scp->basic_block ?
 	assert(after_cond_swap_pr != X64PR_MAX);
@@ -810,7 +810,7 @@ void ra_wave_while(Scope *while_scp)
 
 	////////////////////////////////////////////////////////////
 	// while body
-	ra_wave_scope(body);
+	ra_O1(body);
 
 	vector<VrState> after_body_vr_state = vr_state;
 	vector<PrState> after_body_pr_state = pr_state;

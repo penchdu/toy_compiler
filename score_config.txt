@@ -10,7 +10,22 @@ prede_is_running_score=2.5
 
 
 
+#use_mc_select2=0
 
-#critical_path_score=0.0
-#critical_path_score_rate=0.0
+#361
+#critical_path_score=0
+
+#-117
+#critical_path_score_rate=0
+
+#3295
 #last_use_score=0
+
+#-489
+pressure_score=0
+
+#-466
+#bottleneck_score=0
+
+#-424
+#prede_is_running_score=0

@@ -142,13 +142,13 @@ static void gen_op_mc(vector<X64mc> &mcs, Tac &tac)
 		case OP_CMP_G:
 		case OP_CMP_GE:
 		stamp = op_to_mc[op];
-		gen_op_cmp_mc(mcs, stamp, mc_info[stamp].mc_code, tac.dst, tac.s1, tac.s2);
+		gen_op_cmp_mc(mcs, stamp, mc_info[stamp].code, tac.dst, tac.s1, tac.s2);
 		break;
 
 	case OP_TEST:
 		stamp = op_to_mc[op];
 		mc = X64mc(stamp, tac.s1);
-		mc.ori_sem = mc_info[stamp].mc_code;
+		mc.ori_sem = mc_info[stamp].code;
 		mcs.push_back(mc);
 		break;
 
@@ -157,7 +157,7 @@ static void gen_op_mc(vector<X64mc> &mcs, Tac &tac)
 		case OP_MUL:
 		case OP_DIV:
 		stamp = op_to_mc[op];
-		gen_op_add_sub_mul_div_mc(mcs, stamp, mc_info[stamp].mc_code, tac.dst, tac.s1, tac.s2);
+		gen_op_add_sub_mul_div_mc(mcs, stamp, mc_info[stamp].code, tac.dst, tac.s1, tac.s2);
 		break;
 
 	case OP_SAVE_RET_VALUE:
@@ -204,12 +204,12 @@ static void gen_mc(Scope *scp, Optimize_level level)
 		bb->is_entry_label = true;
 	}
 
-	for (Tac &code : *tacs)
+	for (Tac &tac : *tacs)
 	{
-		Semantic sem = code.sem_stamp;
+		Semantic sem = tac.sem_stamp;
 		if (sem == SEM_OPERATOR)
 		{
-			gen_op_mc(*mcs, code);
+			gen_op_mc(*mcs, tac);
 			continue;
 		}
 
@@ -326,22 +326,22 @@ void dump_mc(Scope *scp, string mc_list_name)
 		switch (stamp)
 		{
 		case MC_LD:
-			PRINT_ASM("%s %%%d, dword ptr [%d]", mc_info[stamp].mc_code, mc.s1, vr_off(mc.s1));
+			PRINT_ASM("%s %%%d, dword ptr [%d]", mc_info[stamp].code, mc.s1, vr_off(mc.s1));
 			print_asm_sem(mc);
 			break;
 
 		case MC_ST:
-			PRINT_ASM("%s dword ptr [%d], %%%d", mc_info[stamp].mc_code, vr_off(mc.s1), mc.s1);
+			PRINT_ASM("%s dword ptr [%d], %%%d", mc_info[stamp].code, vr_off(mc.s1), mc.s1);
 			print_asm_sem(mc);
 			break;
 
 		case MC_ASSIGN:
-			PRINT_ASM("%s %%%d, %%%d", mc_info[stamp].mc_code, mc.dst, mc.s1);
+			PRINT_ASM("%s %%%d, %%%d", mc_info[stamp].code, mc.dst, mc.s1);
 			print_asm_sem(mc);
 			break;
 
 		case MC_NEG:
-			PRINT_ASM("%s %%%d", mc_info[stamp].mc_code, mc.s1);
+			PRINT_ASM("%s %%%d", mc_info[stamp].code, mc.s1);
 			print_asm_sem(mc);
 			break;
 
@@ -373,7 +373,7 @@ void dump_mc(Scope *scp, string mc_list_name)
 			case MC_CMP_G:
 			case MC_CMP_GE:
 
-			PRINT_ASM("%%%d = %s %%%d, %%%d", mc.dst, mc_info[stamp].mc_code, mc.s1, mc.s2);
+			PRINT_ASM("%%%d = %s %%%d, %%%d", mc.dst, mc_info[stamp].code, mc.s1, mc.s2);
 
 //			set_mc = fake_cmp_mc_to_real_mc[mc_stamp].mc_set;
 //			PRINT_ASM("%s %%%d", mc_info[set_mc].mc_code, mc.dst);
@@ -381,7 +381,7 @@ void dump_mc(Scope *scp, string mc_list_name)
 			break;
 
 		case MC_TEST:
-			PRINT_ASM("%s %%%d", mc_info[stamp].mc_code, mc.s1);
+			PRINT_ASM("%s %%%d", mc_info[stamp].code, mc.s1);
 			print_asm_sem(mc);
 			break;
 
@@ -398,7 +398,7 @@ void dump_mc(Scope *scp, string mc_list_name)
 
 	if (scp->jmp_out != 0)
 	{
-		PRINT_ASM("%s %s \n", mc_info[bb->jmp_mc_stamp].mc_code,
+		PRINT_ASM("%s %s \n", mc_info[bb->jmp_mc_stamp].code,
 		    scp->jmp_out->name.c_str());
 	}
 
@@ -406,14 +406,14 @@ void dump_mc(Scope *scp, string mc_list_name)
 		dump_mc(p, mc_list_name);
 }
 
-void gen_mc_O0()
+void machine_code_O0()
 {
 	gen_mc(&file_scp, O0);
 
 //	PRINT_ASM_HEAD("\n========== mc O0 ==========");
 //	dump_mc(&file_scp, "O0");
 }
-void gen_mc_O1()
+void machine_code_O1()
 {
 	gen_mc(&file_scp, O1);
 

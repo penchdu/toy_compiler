@@ -22,13 +22,13 @@ void create_dependcy_RAW(int a, int b)
 	if (a == b)
 		return;
 
-	auto &pred = mcs_predecessor[a].mc_idxs;
+	auto &pred = mcs_predecessor[a].edges;
 	if (std::find(pred.begin(), pred.end(), b) != pred.end())
 		return;
 
 	// a depend on b, data flow: b -> a
-	mcs_predecessor[a].mc_idxs.push_back(b);
-	mcs_successor[b].mc_idxs.push_back(a);
+	mcs_predecessor[a].edges.push_back(b);
+	mcs_successor[b].edges.push_back(a);
 }
 void create_dependcy_WAW(int a, int b)
 {
@@ -118,7 +118,7 @@ void gen_use_def_chain(vector<X64mc> &x64mc, Scope *scp)
 			case MC_SUB:
 			case MC_IMUL:
 			case MC_DIV:
-			//			create_dependcy_RAW(idx, prev_write[s1]);
+//			create_dependcy_RAW(idx, prev_write[s1]);
 //			create_dependcy_WAR(idx, prev_read[s1]);
 //			prev_write[s1] = idx;
 //			prev_read[s1].clear();
@@ -163,12 +163,6 @@ void gen_use_def_chain(vector<X64mc> &x64mc, Scope *scp)
 			break;
 		}
 	}
-
-	for (auto &r : mcs_predecessor)
-		r.edges = r.mc_idxs.size();
-	for (auto &r : mcs_successor)
-		r.edges = r.mc_idxs.size();
-
 }
 static void print_mc_err(int a, int b, const X64mc &mc)
 {
@@ -178,7 +172,7 @@ static void print_mc_err(int a, int b, const X64mc &mc)
 	MachineCodeStamp stamp = mc.stamp;
 
 	printf("%d %d, %s %s(%%%d) %s(%%%d) %s(%%%d) \n", a, b,
-	    mc_info[stamp].mc_code,
+	    mc_info[stamp].code,
 	    dst >= 0 ? declare_record.ast[dst]->tk.src.c_str() : "", dst,
 	    s1 >= 0 ? declare_record.ast[s1]->tk.src.c_str() : "", s1,
 	    s2 >= 0 ? declare_record.ast[s2]->tk.src.c_str() : "", s2);
@@ -188,7 +182,7 @@ void dump_chain(vector<X64mc> &x64mc)
 	printf("dep\n");
 	for (int i = 0; i < mcs_predecessor.size(); i++)
 	{
-		auto &v = mcs_predecessor[i].mc_idxs;
+		auto &v = mcs_predecessor[i].edges;
 
 		std::sort(v.begin(), v.end());
 		auto it = std::adjacent_find(v.begin(), v.end());
@@ -202,7 +196,7 @@ void dump_chain(vector<X64mc> &x64mc)
 	printf("\nbdep\n");
 	for (int i = 0; i < mcs_successor.size(); i++)
 	{
-		auto &v = mcs_successor[i].mc_idxs;
+		auto &v = mcs_successor[i].edges;
 
 		std::sort(v.begin(), v.end());
 		auto it = std::adjacent_find(v.begin(), v.end());
@@ -226,7 +220,7 @@ int get_mc_latency(vector<X64mc> &x64mc, int mc_id)
 	chain_latency = mc_info[stamp].latency;
 	assert(chain_latency >= 0);
 
-	auto &mcs = mcs_successor[mc_id].mc_idxs;
+	auto &mcs = mcs_successor[mc_id].edges;
 	int mx = 0;
 	for (int i = 0; i < mcs.size(); i++)
 	{

@@ -22,6 +22,15 @@ void init_wave(BasicBlock *bb)
 		r.appear_cnt.shrink_to_fit();
 	}
 
+	for (auto &mc : bb->mc_schedu)
+	{
+		if(mc.dst >= 0)
+			bb->vr_unique.push_back(mc.dst);
+		if(mc.s1 >= 0)
+			bb->vr_unique.push_back(mc.s1);
+		if(mc.s2 >= 0)
+			bb->vr_unique.push_back(mc.s2);
+	}
 	auto &v = bb->vr_unique;
 	std::sort(v.begin(), v.end());
 	v.erase(std::unique(v.begin(), v.end()), v.end());

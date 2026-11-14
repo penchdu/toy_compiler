@@ -89,12 +89,12 @@ void update_vr_consume_cnt(Scope *scp, int vr, int update_value)
 	if(vr < 0)
 		return;
 //	assert(usage & VR_USAGE_READ);
-	Ast *declare_at = declare_record.ast[vr];
-	Scope *scp_declare_at = declare_at->scope;
-//	LOG("%p %p, %s", declare_at->this_scp, declare_at->home_scp, declare_at->tk.src.c_str());
-//	assert(declare_at->this_scp == declare_at->home_scp);
+	Ast *ast = vr_ast(vr);
+	Scope *scp_declare_at = ast->scope;
+//	LOG("%p %p, %s", ast->this_scp, ast->home_scp, ast->tk.src.c_str());
+//	assert(ast->this_scp == ast->home_scp);
 
-	Symbol *symb = declare_at->symb;
+	Symbol *symb = ast->symb;
 	bool is_private = is_private_symb(scp, vr);
 
 	vr_consume_cnt[vr] += update_value;

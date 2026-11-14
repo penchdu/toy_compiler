@@ -9,36 +9,30 @@
 #include "x64_back_end.h"
 #include "basic_block.h"
 
+#define use_mc_select2 0
+
 //extern vector<int> prev_write;
 //extern vector<vector<int>> prev_read;
 extern vector<McDepend> mcs_predecessor;
 extern vector<McDepend> mcs_successor;
 
-struct ScheduleScore {
-	int mc_idx = -1;
-	int critical_path = 0;
-
-	bool can_use_alu = 0;
-	int pr_increase = 0;
-//	int left_use = -1;
-	float score = 0;
-};
+extern vector<int> finished2;
 
 using std::multimap;
 vector<ScheduleScore> ready;
 vector<int> running;
 
-const int pr_limit = X64PR_MAX;
+//const int pr_limit = X64PR_MAX;
 const int alu_unit = 4;
 const int imul_unit = 1;
 const int div_unit = 1;
 
-int free_reg = pr_limit;
+int free_reg = X64PR_MAX;
 int free_alu_unit = alu_unit;
 int free_imul_unit = imul_unit;
 int free_div_unit = div_unit;
 
-static int live_pr_cnt = 0;
+int live_pr_cnt = 0;
 
 bool has_function_unit(MachineCodeStamp stamp)
 {
@@ -154,6 +148,12 @@ void free_function_unit(MachineCodeStamp stamp)
 
 void print_mc_err(const char *prefix, Scope *scp, const X64mc &mc, int idx)
 {
+	McDepend &pred = mcs_predecessor[idx];
+	printf("v %lu \n", pred.edges.size());
+				for (auto i : pred.edges)
+					printf("%d ", i);
+				printf("\n");
+
 	int dst = mc.dst;
 	int s1 = mc.s1;
 	int s2 = mc.s2;
@@ -162,12 +162,12 @@ void print_mc_err(const char *prefix, Scope *scp, const X64mc &mc, int idx)
 	ERR("%s, scp %s, %d, %s %s(%%%d) %s(%%%d) %s(%%%d)",
 	    prefix ? prefix : "",
 	    scp ? scp->name.c_str() : "unknown scp", idx,
-	    mc_info[stamp].mc_code,
+	    mc_info[stamp].code,
 	    dst >= 0 ? vr_tk_src(dst) : "", dst,
 	    s1 >= 0 ? vr_tk_src(s1) : "", s1,
 	    s2 >= 0 ? vr_tk_src(s2) : "", s2);
 }
-static int reamining_use_cnt(Scope *scp, const X64mc &mc, int vr)
+int reamining_use_cnt(Scope *scp, const X64mc &mc, int vr)
 {
 	if (vr < 0 || scp->use_cnt_in_bb[vr] == 0)
 		return -1;
@@ -230,354 +230,124 @@ static void read_config()
 	LOG("%f", last_use_score);
 }
 
-static int select_pulled = 0;
-int mc_select(Scope *scp, const vector<X64mc> &x64mc)
+bool prede_is_running(vector<X64mc> &mcO1, int mc_idx)
 {
-	int max_critical_path = 0;
-	int idx_emit = -1;
-	int can_emit_cnt = 0;
-//	vector<ScheduleScore> can_emit;
-	for (int i = 0; i < ready.size(); i++)
+	auto &edges = mcs_predecessor[mc_idx].edges;
+	assert(edges.size() == 0);
+	for (int pred : edges)
 	{
-		int k = ready[i].mc_idx;
-		ready[i].can_use_alu = has_function_unit(x64mc[k].stamp);
-		if (ready[i].can_use_alu)
-		{
-			idx_emit = i;
-			can_emit_cnt++;
-			max_critical_path = std::max(max_critical_path, ready[i].critical_path);
-		}
+		assert(mcO1[pred].status == FINISHED);
+
+		if(mcO1[pred].status == RUNNING || mcO1[pred].status == FINISHED)
+			return true;
 	}
 
-//	LOG("can_emit_cnt=%d", can_emit_cnt);
-	if (can_emit_cnt == 1)
+	return false;
+}
+static int select_pulled = 0;
+int mc_select(Scope *scp, vector<X64mc> &mcO1)
+{
+	int can_emit_cnt = 0;
+	int max_latency = 0;
+	for (int i = 0; i < ready.size(); i++)
 	{
-		int mc_idx = ready[idx_emit].mc_idx;
+		int mc_idx = ready[i].mc_idx;
+		ready[i].can_emit = has_function_unit(mcO1[mc_idx].stamp);
+		if(!ready[i].can_emit)
+			continue;
 
-		bool prede_is_running = false;
-		for (int i = 0; i < mcs_predecessor[mc_idx].mc_idxs.size(); i++)
-		{
-			int pred = mcs_predecessor[mc_idx].mc_idxs[i];
-			for (int r_mc : running)
-				if (r_mc == pred) { prede_is_running = true; break; }
-			if (prede_is_running) break;
-		}
-
-		if (!running.empty())
-		{
-			bool mid_pressure = live_pr_cnt >= pr_limit - 2;
-			if (mid_pressure && !prede_is_running)
-				return -1;
-
-			bool high_pressure = live_pr_cnt >= pr_limit - 1;
-			const X64mc &mc = x64mc[mc_idx];
-			int pressure_delta = 1 -
-				(reamining_use_cnt(scp, mc, mc.s1) == 1)
-				- (reamining_use_cnt(scp, mc, mc.s2) == 1);
-
-			if (high_pressure && (pressure_delta > 0 || !prede_is_running))
-			{
-				ERR();
-				return -1;
-			}
-		}
-		goto end;
+		can_emit_cnt++;
+		max_latency = std::max(max_latency, ready[i].latency);
 	}
 	if (can_emit_cnt == 0)
 	{
-//		LOG("can_emit_cnt == 0");
+		assert(running.size() > 0);
 		return -1;
 	}
-
-	assert(max_critical_path > 0);
-
-	for (int i = 0; i < ready.size(); i++)
-	{
-		ready[i].score = 0;
-		if (!ready[i].can_use_alu || max_critical_path <= 0)
-			continue;
-
-		float rate = ((float) ready[i].critical_path / max_critical_path);
-		ready[i].score += rate * critical_path_score_rate;
-
-		if(ready[i].critical_path == max_critical_path)
-			ready[i].score += critical_path_score;
-	}
+	assert(max_latency > 0);
 
 	for (auto &r : ready)
 	{
-		if (!r.can_use_alu)
+		r.score = 0;
+		if(!r.can_emit)
 			continue;
 
+		float rate = ((float) r.latency / (max_latency + 0.001));
+		r.score += rate * critical_path_score_rate;
+
+		if(r.latency == max_latency)
+			r.score += critical_path_score;
+
 		int mc_idx = r.mc_idx;
-
-		const X64mc &mc = x64mc[mc_idx];
+		const X64mc &mc = mcO1[mc_idx];
 		MachineCodeStamp mc_stamp = mc.stamp;
-		int s1 = mc.s1;
-		int s2 = mc.s2;
 
-		if(reamining_use_cnt(scp, mc, s1) == 1)
+		if(reamining_use_cnt(scp, mc, mc.s1) == 1)
 			r.score += last_use_score;
-		if(reamining_use_cnt(scp, mc, s2) == 1)
+		if(reamining_use_cnt(scp, mc, mc.s2) == 1)
 			r.score += last_use_score;
 		if(mc.dst != -1)	// && mc.dst not have pr
 			r.score -= last_use_score;
 
 		int pressure_delta = 1 -
-			(reamining_use_cnt(scp, mc, s1) == 1)
-			- (reamining_use_cnt(scp, mc, s2) == 1);
-		if (pressure_delta > 0 && !running.empty())
+			(reamining_use_cnt(scp, mc, mc.s1) == 1)
+			- (reamining_use_cnt(scp, mc, mc.s2) == 1);
+
+		if (pressure_delta > 0
+			&& live_pr_cnt >= X64PR_MAX - 2
+			&& running.size() > 0
+			)
 			r.score -= pressure_score;
 
-		bool prede_is_running = false;
-		for (int i = 0; i < mcs_predecessor[mc_idx].mc_idxs.size(); i++)
-		{
-			int pred = mcs_predecessor[mc_idx].mc_idxs[i];
-			for (int r_mc : running)
-				if (r_mc == pred) { prede_is_running = true; break; }
-			if (prede_is_running) break;
-		}
-		if (!prede_is_running && !running.empty())
+		bool prede_running = prede_is_running(mcO1, mc_idx);
+		if (!prede_running)
 			r.score -= prede_is_running_score;
 
 		bool is_bottleneck = false;
 		int bottleneck_succ = -1;
 		int succ_pending_preds = 0;
-		if (mcs_successor[mc_idx].edges == 1)
+		if (mcs_successor[mc_idx].edges.size() == 1)
 		{
-			int succ = mcs_successor[mc_idx].mc_idxs[0];
-			if (mcs_predecessor[succ].edges > 1)
+			int succ = mcs_successor[mc_idx].edges[0];
+			if (mcs_predecessor[succ].edges.size() > 1)
 			{
 				is_bottleneck = true;
 				bottleneck_succ = succ;
-				succ_pending_preds = mcs_predecessor[succ].edges;
+				succ_pending_preds = mcs_predecessor[succ].edges.size();
 			}
 		}
 
 		if (is_bottleneck)
 		{
-			bool other_pred_ready = false;
-			for (int pred : mcs_predecessor[bottleneck_succ].mc_idxs)
+			int other_pred_not_ready = 0;
+			for (int pred : mcs_predecessor[bottleneck_succ].edges)
 			{
-				if (pred == mc_idx) continue;
-				for (auto &rr : ready)
-					if (rr.mc_idx == pred) { other_pred_ready = true; break; }
-				if (other_pred_ready) break;
-
-				for (int r_mc : running)
-					if (r_mc == pred) { other_pred_ready = true; break; }
-				if (other_pred_ready) break;
+				if(mcO1[pred].status == NOT_READY)
+					other_pred_not_ready++;
 			}
-			if (!other_pred_ready)
+			if (other_pred_not_ready)
 				r.score -= bottleneck_score * succ_pending_preds;
 			else
 				r.score -= bottleneck_score;
+			LOG("other_pred_ready %d", other_pred_not_ready);
 		}
 
-		if (s1 >= 0 && scp->use_cnt_in_bb[s1] <= 0 && scp->reference_cnt_in_bb[s1] <= 0)
-			print_mc_err("select1", scp, mc, mc_idx);
-		if (s2 >= 0 && scp->use_cnt_in_bb[s2] <= 0 && scp->reference_cnt_in_bb[s2] <= 0)
-			print_mc_err("select1", scp, mc, mc_idx);
+//		int m = get_schedu_score(scp, mcO1, mc_idx);
+//		LOG("get_schedu_score %d", m);
+//		r.score += m;
+
 	}
 
-	float mx_score;
-	mx_score = running.empty() ? -1e9f : -1.0f;
-	idx_emit = -1;
-
-	for (int i = 0; i < ready.size(); i++)
-	{
-		if (!ready[i].can_use_alu)
-			continue;
-
-		if (mx_score < ready[i].score)
-		{
-			mx_score = ready[i].score;
-			idx_emit = i;
-		}
-	}
-
-end:
-	if (idx_emit < 0)
-	{
-//		LOG("idx_emit=%d", idx_emit);
+	if(running.size() > 0)
 		return -1;
-	}
-
-	int mc_idx = ready[idx_emit].mc_idx;
-	bool r = get_function_unit(x64mc[mc_idx].stamp);
-	assert(r);
-
-#if 0
-	auto mc = x64mc[mc_idx];
-		printf("schedu %d: size %lu emit %d [%s %%%d %%%d %%%d] cp=%d sc=%.3f run=%lu live=%d bn=%d sp=%d |",
-		    select_pulled++, ready.size(), mc_idx, mc.ori_sem.c_str(), mc.dst, mc.s1, mc.s2,
-		    ready[idx_emit].critical_path, ready[idx_emit].score, running.size(), live_pr_cnt,
-		    ready[idx_emit].is_bottleneck, ready[idx_emit].succ_pending_preds);
-	for (auto &r : ready)
-	{
-		if (!r.can_use_alu) continue;
-		printf(" %d=%.3f(cp%d)", r.mc_idx, r.score, r.critical_path);
-	}
-	printf("\n");
-#endif
-
-	ready.erase(ready.begin() + idx_emit);
-	return mc_idx;
-}
-
-static vector<bool> have_pr;
-static int get_pr_increase(Scope *scp, X64mc &mc)
-{
-	int pr_increase = 0;
-	if(mc.dst >= 0)
-		pr_increase += !have_pr[mc.dst];
-	if(mc.s1 >= 0)
-		pr_increase += !have_pr[mc.s1];
-	if(mc.s2 >= 0 && vr_ast(mc.s2)->symb_stamp != SYMB_IMMEDIATE)
-		pr_increase += !have_pr[mc.s2];
-
-	if(reamining_use_cnt(scp, mc, mc.s1) == 1)
-		pr_increase -= 1;
-	if(reamining_use_cnt(scp, mc, mc.s2) == 1)
-		pr_increase -= 1;
-
-	return pr_increase;
-}
-static void increase_pr(Scope *scp, X64mc &mc)
-{
-	if(mc.dst >= 0 && !have_pr[mc.dst])
-	{
-		have_pr[mc.dst] = true;
-		live_pr_cnt++;
-	}
-	if(mc.s1 >= 0 && !have_pr[mc.s1])
-	{
-		have_pr[mc.s1] = true;
-		live_pr_cnt++;
-	}
-	if(mc.s2 >= 0 && vr_ast(mc.s2)->symb_stamp != SYMB_IMMEDIATE && !have_pr[mc.s2])
-	{
-		have_pr[mc.s2] = true;
-		live_pr_cnt++;
-	}
-}
-static void release_dead_vr(Scope *scp, X64mc &mc)
-{
-	if(mc.dst >= 0 && reamining_use_cnt(scp, mc, mc.dst) == 0)
-	{
-		ERR();
-		assert(have_pr[mc.dst]);
-		have_pr[mc.dst] = false;
-		live_pr_cnt--;
-	}
-	if(mc.s1 >= 0 && reamining_use_cnt(scp, mc, mc.s1) == 0)
-	{
-		assert(have_pr[mc.s1]);
-		have_pr[mc.s1] = false;
-		live_pr_cnt--;
-	}
-	if(mc.s2 >= 0 && reamining_use_cnt(scp, mc, mc.s2) == 0)
-	{
-		assert(have_pr[mc.s2]);
-		have_pr[mc.s2] = false;
-		live_pr_cnt--;
-	}
-}
-static void victim_vr(X64mc mc, int victim_cnt)
-{
-	if(victim_cnt == 0)
-		return;
-
-	for(int i = 0; i < vr_size; i++)
-	{
-		if(!have_pr[i] || i == mc.s1 || i == mc.s2 || i == mc.dst)
-			continue;
-
-		have_pr[i] = 0;
-		live_pr_cnt--;
-	}
-
-
-
-	victim_vr(mc, victim_cnt - 1);
-}
-int mc_select2(Scope *scp, vector<X64mc> &mcO1)
-{
-	int max_critical_path = 0;
-	int idx_emit = -1;
-	int can_emit_cnt = 0;
-
-	for (int i = 0; i < ready.size(); i++)
-	{
-		ready[i].score = 0;
-		ready[i].pr_increase = 0;
-
-		int mc_idx = ready[i].mc_idx;
-		auto &mc = mcO1[mc_idx];
-		ready[i].can_use_alu = has_function_unit(mc.stamp);
-		if (ready[i].can_use_alu)
-		{
-			idx_emit = i;
-			can_emit_cnt++;
-			max_critical_path = std::max(max_critical_path, ready[i].critical_path);
-
-			ready[i].pr_increase = get_pr_increase(scp, mc);
-			ready[i].score += 6 - ready[i].pr_increase;
-		}
-	}
-	if (can_emit_cnt == 0)
-	{
-		if(!ready.empty() && running.empty())
-			ERR();
-//		LOG("can_emit_cnt == 0");
-		return -1;
-	}
-
-//	LOG("can_emit_cnt=%d", can_emit_cnt);
-	assert(max_critical_path > 0);
-
-	for (auto &r : ready)
-	{
-		if (!r.can_use_alu)
-			continue;
-
-		int mc_idx = r.mc_idx;
-
-		const X64mc &mc = mcO1[mc_idx];
-		MachineCodeStamp mc_stamp = mc.stamp;
-		int s1 = mc.s1;
-		int s2 = mc.s2;
-
-		for (int succ_idx : mcs_successor[mc_idx].mc_idxs)
-		{
-			auto &mc_succ = mcO1[succ_idx];
-			if(mc_succ.s1 >= 0 && have_pr[mc_succ.s1])
-				r.score++;
-			if(mc_succ.s2 >= 0 && have_pr[mc_succ.s2])
-				r.score++;
-		}
-
-
-		if(r.critical_path == max_critical_path)
-			r.score += critical_path_score;
-//		if(reamining_use_cnt(scp, mc, s1) == 1)
-//			r.score += last_use_score;
-//		if(reamining_use_cnt(scp, mc, s2) == 1)
-//			r.score += last_use_score;
-//		if(mc.dst != -1)	// && mc.dst not have pr
-//			r.score -= last_use_score;
-
-		if (s1 >= 0 && scp->use_cnt_in_bb[s1] <= 0 && scp->reference_cnt_in_bb[s1] <= 0)
-			print_mc_err("select1", scp, mc, mc_idx);
-		if (s2 >= 0 && scp->use_cnt_in_bb[s2] <= 0 && scp->reference_cnt_in_bb[s2] <= 0)
-			print_mc_err("select1", scp, mc, mc_idx);
-	}
 
 	float mx_score = -1e9f;
-	idx_emit = -1;
+	mx_score = running.size() == 0 ? -1e9f : -1.0f;
+	int idx_emit = -1;
+
 	for (int i = 0; i < ready.size(); i++)
 	{
-		if (!ready[i].can_use_alu)
+		if(!ready[i].can_emit)
 			continue;
 
 		if (mx_score < ready[i].score)
@@ -586,42 +356,21 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 			idx_emit = i;
 		}
 	}
-	if (idx_emit == -1)
-	{
-//		LOG("idx_emit=%d", idx_emit);
+
+	if (idx_emit < 0)
 		return -1;
-	}
 
 	int mc_idx = ready[idx_emit].mc_idx;
-	auto &mc = mcO1[mc_idx];
-
-	int over_cnt = ready[idx_emit].pr_increase + live_pr_cnt - pr_limit;
-
-	if (over_cnt > 0)
-	{
-		if(!running.empty())
-			return -1;
-
-		victim_vr(mc, over_cnt);
-	}
-
-	bool r = get_function_unit(mc.stamp);
+	bool r = get_function_unit(mcO1[mc_idx].stamp);
 	assert(r);
-	increase_pr(scp, mc);
 
 #if 1
-	printf("schedu %d: size %lu emit %d "
-		"[%s %%%d %%%d %%%d] "
-		"score=%.3f running=%lu live_pr_cnt=%d |",
-	    select_pulled++, ready.size(), mc_idx,
-	    mc.ori_sem.c_str(), mc.dst, mc.s1, mc.s2,
-	    ready[idx_emit].score, running.size(), live_pr_cnt);
+	auto mc = mcO1[mc_idx];
+		printf("schedu %d: size %lu emit %d [%s %%%d %%%d %%%d] cp=%d sc=%.3f run=%lu live=%d ",
+		    select_pulled++, ready.size(), mc_idx, mc.ori_sem.c_str(), mc.dst, mc.s1, mc.s2,
+		    ready[idx_emit].latency, ready[idx_emit].score, running.size(), live_pr_cnt);
 	for (auto &r : ready)
-	{
-		if (!r.can_use_alu)
-			continue;
-		printf(" %d=%.1f", r.mc_idx, r.score);
-	}
+		printf(" %d=%.3f(cp%d)", r.mc_idx, r.score, r.latency);
 	printf("\n");
 #endif
 
@@ -632,42 +381,30 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 void move_to_ready(vector<X64mc> &mcO1, int i)
 {
 	ready.push_back({i, mcO1[i].chain_latency});
-	mcO1[i].emited = true;
+	mcO1[i].status = READY;
 }
 void init_ready_queue(vector<X64mc> &mcO1)
 {
 	for (int i = 0; i < mcs_predecessor.size(); i++)
 	{
-		if (mcs_predecessor[i].edges == 0)
+		if (mcs_predecessor[i].edges.size() == 0)
 			move_to_ready(mcO1, i);
 	}
 }
 void finish_mc__update_ready_queue(Scope *scp, vector<X64mc> &mcO1, int mc_finished)
 {
-	for (int mc_succ : mcs_successor[mc_finished].mc_idxs)
+	for (int mc_succ : mcs_successor[mc_finished].edges)
 	{
 		McDepend &pred = mcs_predecessor[mc_succ];
-		auto it = std::find(pred.mc_idxs.begin(), pred.mc_idxs.end(), mc_finished);
-		if (it == pred.mc_idxs.end())
-			ERR();
-		pred.mc_idxs.erase(it);
-		pred.edges--;
-
-		if (pred.edges < 0)
-		{
-			printf("v %lu \n", pred.mc_idxs.size());
-			for (auto i : pred.mc_idxs)
-				printf("%d ", i);
-			printf("\n");
-
+		auto it = std::find(pred.edges.begin(), pred.edges.end(), mc_finished);
+		if (it == pred.edges.end())
 			print_mc_err("update_ready_queue", scp, mcO1[mc_succ], mc_succ);
-		}
+		pred.edges.erase(it);
 
-		if (pred.edges == 0)
+		if (pred.edges.size() == 0)
 			move_to_ready(mcO1, mc_succ);
 	}
 }
-
 static void update_mc_consume_cnt(Scope *scp, const X64mc &mc)
 {
 	update_vr_consume_cnt(scp, mc.s1);
@@ -718,11 +455,31 @@ static void mc_schdu(Scope *scp)
 			ERR("%lu, %lu", mcO1.size(), scp->bb->tacO1.size());
 	}
 
-#define use_mc_select2 0
-
 	while (!running.empty() || !ready.empty())
 	{
 		cycle++;
+
+#if use_mc_select2
+			int mc_idx = mc_select2(scp, mcO1);
+#else
+			int mc_idx = mc_select(scp, mcO1);
+#endif
+		if (mc_idx >= 0)
+		{
+			X64mc &mc = mcO1[mc_idx];
+			mc.status = RUNNING;
+			mc.start_cycle = cycle;
+			mcs_schedu.push_back(mc);
+			running.push_back(mc_idx);
+
+			if (mc_info[mc.stamp].latency <= 0)
+				ERR("%d, %s", mc.stamp, mc_info[mc.stamp].code);
+			if (mc.s1 >= 0 && scp->use_cnt_in_bb[mc.s1] <= 0 && scp->reference_cnt_in_bb[mc.s1] <= 0)
+				print_mc_err("select1", scp, mc, mc_idx);
+			if (mc.s2 >= 0 && scp->use_cnt_in_bb[mc.s2] <= 0 && scp->reference_cnt_in_bb[mc.s2] <= 0)
+				print_mc_err("select1", scp, mc, mc_idx);
+		}
+
 		for (auto it = running.begin(); it != running.end();)
 		{
 			int mc_idx = *it;
@@ -737,10 +494,18 @@ static void mc_schdu(Scope *scp)
 				finish_mc__update_ready_queue(scp, mcO1, mc_idx);
 
 				it = running.erase(it);
+				mc.status = FINISHED;
 				update_mc_consume_cnt(scp, mc);
 
 #if use_mc_select2
-				release_dead_vr(scp, mc);
+				release_dead_vr(scp, mc, mc_idx);
+
+				if (mc.dst >= 0)
+					finished2[mc.dst] = 1;
+				if (mc.s1 >= 0)
+					finished2[mc.s1] = 1;
+				if (mc.s2 >= 0)
+					finished2[mc.s2] = 1;
 #else
 			live_pr_cnt += 1;
 			live_pr_cnt -= (reamining_use_cnt(scp, mc, mc.s1) == 0);
@@ -751,32 +516,6 @@ static void mc_schdu(Scope *scp)
 			}
 			it++;
 		}
-
-		// select from ready[]
-#if use_mc_select2
-			int mc_idx = mc_select2(scp, mcO1);
-#else
-			int mc_idx = mc_select(scp, mcO1);
-#endif
-
-		if (mc_idx < 0)
-			continue;
-
-		X64mc &mc = mcO1[mc_idx];
-		mc.start_cycle = cycle;
-		mcs_schedu.push_back(mc);
-		running.push_back(mc_idx);
-
-		for (int vr : mc.vr_list)
-		{
-			if (vr >= 0)
-				bb->vr_unique.push_back(vr);
-		}
-
-		assert(mc.start_cycle >= 0);
-
-		if (mc_info[mc.stamp].latency <= 0)
-			ERR("%d, %s", mc.stamp, mc_info[mc.stamp].mc_code);
 	}
 
 	if (mcs_schedu.size() != mcO1_size)
@@ -802,7 +541,59 @@ static void mc_schdu(Scope *scp)
 //	}
 }
 
-static void _mc_schedule(Scope *scp)
+
+
+static void shorten_live_range(Scope *scp)
+{
+	BasicBlock *bb = scp->bb;
+	vector<X64mc> &mcs_schedu = bb->mc_schedu;
+	int n = mcs_schedu.size();
+
+	for (int i = n - 1; i >= 0; i--)
+	{
+		int dst = mcs_schedu[i].dst;
+		if (dst < 0)
+			continue;
+
+		int first_use = -1;
+		for (int j = i + 1; j < n; j++)
+		{
+			if (mcs_schedu[j].s1 == dst || mcs_schedu[j].s2 == dst)
+			{
+				first_use = j;
+				break;
+			}
+		}
+
+		if (first_use == -1)
+			continue;
+
+		if (first_use - i <= 2)
+			continue;
+
+		int s1 = mcs_schedu[i].s1;
+		int s2 = mcs_schedu[i].s2;
+
+		auto src_used_after = [&](int src) -> bool {
+			if (src < 0)
+				return true;
+			for (int k = i + 1; k < first_use; k++)
+			{
+				if (mcs_schedu[k].s1 == src || mcs_schedu[k].s2 == src)
+					return true;
+			}
+			return false;
+		};
+
+		if (!src_used_after(s1) || !src_used_after(s2))
+			continue;
+
+		X64mc def_mc = mcs_schedu[i];
+		mcs_schedu.erase(mcs_schedu.begin() + i);
+		mcs_schedu.insert(mcs_schedu.begin() + (first_use - 1), def_mc);
+	}
+}
+static void _schedule(Scope *scp)
 {
 	select_pulled = 0;
 	BasicBlock *bb = scp->bb;
@@ -814,19 +605,22 @@ static void _mc_schedule(Scope *scp)
 		gen_schdu_chain_latency(bb->mcO1);
 
 		mc_schdu(scp);
+//		shorten_live_range(scp);
 	}
 
 	for (Scope *p : scp->clds)
-		_mc_schedule(p);
+		_schedule(p);
 }
-void mc_schedule()
+void schedule()
 {
 	read_config();
 	clear_all_vr_consume_cnt(&file_scp);
-	have_pr.clear();
-	have_pr.resize(vr_size, 0);
 
-	_mc_schedule(&file_scp);
+#if use_mc_select2
+	init_select2();
+#endif
+
+	_schedule(&file_scp);
 
 	printf("\n========== mc schedu ==========\n");
 	dump_mc(&file_scp, "O1_schedu");

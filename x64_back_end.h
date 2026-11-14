@@ -94,8 +94,7 @@ struct PrState
 extern vector<PrState> pr_state;
 
 struct McDepend {
-	vector<int> mc_idxs;
-	int edges = 0;
+	vector<int> edges;
 };
 
 enum MachineCodeStamp {
@@ -153,10 +152,25 @@ struct Mc2mc {
 
 struct McInfo {
 	int latency = -1;
-	const char *mc_code;	// just for print
+	const char *code;	// just for print
 };
 extern const McInfo mc_info[];
 extern VrDeclareRecord declare_record;
+
+enum McStatue{
+	NOT_READY,
+	READY,
+	RUNNING,
+	FINISHED,
+};
+struct ScheduleScore {
+	int mc_idx = -1;
+	int latency = 0;
+	bool can_emit = 0;
+	int pr_increase = 0;
+//	int left_use = -1;
+	float score = 0;
+};
 
 static int mcidx = 0;
 struct X64mc {
@@ -220,19 +234,19 @@ struct X64mc {
 	int chain_latency = -1;
 	int start_cycle = -1;
 	int idx = -1;
-	bool emited = false;
+	int status = NOT_READY;
 };
 
 struct BasicBlock {
 	bool is_entry_label = 0;
 	vector<Tac> tacO0;
 	vector<X64mc> mcO0;
-	vector<X64mc> mc_alloc_O0;
+	vector<X64mc> mc_raO0;
 
 	vector<Tac> tacO1;
 	vector<X64mc> mcO1;
 	vector<X64mc> mc_schedu;
-	vector<X64mc> mc_alloc_wave;
+	vector<X64mc> mc_raO1;
 	vector<int> vr_unique;
 
 //	Scope *exit_jmp = 0;
@@ -259,8 +273,8 @@ void dump_wave_gnuplot(Wave &w, int vr);
 //void spill_pr(vector<X64mc> &x64mc_alloced, int vr);
 //void spill_pr(vector<X64mc> &x64mc_alloced, int vr1, int vr2);
 
-void gen_mc_O0();
-void gen_mc_O1();
+void machine_code_O0();
+void machine_code_O1();
 void print_mc_err(const char *prefix, Scope *scp, const X64mc &mc, int idx);
 
 void gen_use_def_chain(vector<X64mc> &x64mc, Scope *scp);
@@ -272,7 +286,15 @@ void update_vr_consume_cnt(Scope *scp, int vr, int update_value = 1);
 void reset_scope_symb_consume_cnt(Scope *scp, int value);
 void clear_all_vr_consume_cnt(Scope *scp);
 void check_vr_consume_cnt(Scope *scp);
-void mc_schedule();
+bool has_function_unit(MachineCodeStamp stamp);
+bool get_function_unit(MachineCodeStamp stamp);
+int reamining_use_cnt(Scope *scp, const X64mc &mc, int vr);
+void release_dead_vr(Scope *scp, X64mc &mc, int mc_idx);
+
+float get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx);
+int mc_select2(Scope *scp, vector<X64mc> &mcO1);
+void init_select2();
+void schedule();
 
 const char* pr_name(int pr);
 const char* pr_name_byte(int pr);
@@ -297,8 +319,8 @@ int get_pr(enum Optimize_level method,
 int get_pr_alloc_imm(enum Optimize_level method, vector<X64mc> &mcs, BasicBlock *bb, int mc_idx, int vr);
 
 void dump_asm(const string &asm_file);
-void x64_ra_O0();
-void x64_ra_O1();
+void reg_alloc_O0();
+void reg_alloc_O1();
 
 void dump_vr_state(const vector<VrState> &vp, const string &tag);
 void check_pr_vr_consistency();
@@ -308,8 +330,8 @@ void init_wave(BasicBlock *bb);
 int get_free_pr_num(const vector<PrState> &prst, int reserved_pr = X64PR_MAX);
 void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i);
 
-void ra_wave_regular_scope(Scope *scp);
-void ra_wave_scope(Scope *scp);
+void ra_O1_regular_scope(Scope *scp);
+void ra_O1(Scope *scp);
 
 void while__pre_work(Scope *scp);
 void while__end_work(Scope *scp);
@@ -322,9 +344,9 @@ void recover_pr_state(
     vector<PrState> &now_pr2vr,
     Scope *scp_to_gen_mc);
 
-void ra_wave_while(Scope *scp);
-void ra_wave_continue_break_save_vr_state(Scope *scp);
+void ra_O1_while(Scope *scp);
+void ra_O1_continue_break_save_vr_state(Scope *scp);
 //void ra_wave__continue(Scope *while_scp);
-void ra_wave_if(Scope *if_scp);
+void ra_O1_if(Scope *if_scp);
 
 #endif /* X64_BACK_END_H_ */

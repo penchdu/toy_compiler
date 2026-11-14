@@ -33,7 +33,7 @@ static void then_end_work(Scope *else_branch)
 		vr_use_cnt[vr] += cnt;
 	}
 }
-void ra_wave_if(Scope *if_scp)
+void ra_O1_if(Scope *if_scp)
 {
 	LOG("scp %d", if_scp->id);
 
@@ -45,13 +45,13 @@ void ra_wave_if(Scope *if_scp)
 	Scope *else_tail = get_inner_tail_of_scope(else_branch);
 
 	// cond
-	ra_wave_scope(cond);
+	ra_O1(cond);
 	vector<VrState> after_cond_vr_state = vr_state;
 	vector<PrState> after_cond_pr_state = pr_state;
 
 	// then
 	then_pre_work(else_branch);
-	ra_wave_scope(then_branch);
+	ra_O1(then_branch);
 
 	int after_then_swap_pr = get_swap_pr(then_tail->bb);
 	assert(after_then_swap_pr != X64PR_MAX);
@@ -63,7 +63,7 @@ void ra_wave_if(Scope *if_scp)
 	pr_state = after_cond_pr_state;
 
 	// else
-	ra_wave_scope(else_branch);
+	ra_O1(else_branch);
 
 	int after_else_swap_pr = get_swap_pr(else_tail->bb);
 	assert(after_else_swap_pr != X64PR_MAX);

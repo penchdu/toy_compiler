@@ -4,6 +4,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
 TEST_DIRS=()
+
+#if [ -d "$SCRIPT_DIR/../vsc_test/time_compare/case_outer_loop2" ]; then
+#   TEST_DIRS+=("../vsc_test/time_compare/case_outer_loop2")
+#fi
+
 TEST_DIRS+=(
 	case_while
 	#case_while_continue_break
@@ -16,9 +21,7 @@ TEST_DIRS+=(
 #	TEST_DIRS+=("../vsc_test/time_compare/case")
 #fi
 
-if [ -d "$SCRIPT_DIR/../vsc_test/time_compare/case2" ]; then
-   TEST_DIRS+=("../vsc_test/time_compare/case2")
-fi
+
 
 
 VSC="$PROJECT_DIR/build/vsc"
@@ -97,13 +100,14 @@ for DIR_NAME in "${TEST_DIRS[@]}"; do
             fi
         fi
 
-        GCC_OUT=""; GCC_ERR=0; GCC="compile fail"
+        GCC_OUT=""; GCC_ERR=0; GCC="compile fail"; GCC_OK=0
         GCC_BIN="$TEST_DIR/.gcc_ref/$BASENAME"
         if [ -x "$GCC_BIN" ] && [ ! -f "${GCC_BIN}.broken" ]; then
             GCC_OUT="$(timeout 3s "$GCC_BIN" 2>&1)"
             GCC_TMP="$(extract_result 0 "$GCC_OUT")"
             if [ -n "$GCC_TMP" ] && [ "$GCC_TMP" != "TIMEOUT" ]; then
                 GCC="$GCC_TMP"
+                GCC_OK=1
             else
                 echo "  gcc run fail: $GCC_OUT"
             fi
@@ -111,8 +115,10 @@ for DIR_NAME in "${TEST_DIRS[@]}"; do
 
         rm -rf "$CD"
 
-        if [ "$A0" = "$GCC" ] && [ "$A1" = "$GCC" ]; then
+        if [ "$GCC_OK" -eq 1 ] && [ "$A0" = "$GCC" ] && [ "$A1" = "$GCC" ]; then
             echo "pass: $NAME"; let pass=pass+1
+        elif [ "$GCC_OK" -ne 1 ]; then
+            echo "skip: $NAME (gcc ref invalid: $GCC)"; let fail=fail+1
         else
             echo "fail: $NAME  a0:$A0  a1:$A1  gcc:$GCC"; let fail=fail+1
         fi
