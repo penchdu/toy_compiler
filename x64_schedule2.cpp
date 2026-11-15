@@ -237,11 +237,15 @@ float get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx)
 
 	float r = 0;
 	float k = 1;
-	const int n = 2;
+	const int n = 3;
 	int c = mcs_schedu.size() - 1;
-	for(int i = c; i >= 0 && i >= c - n; i--)
+	for(int i = 0; i < n; i++)
 	{
-		auto &mc_schedu = mcs_schedu[i];
+		int idx = c - i;
+		if(idx < 0)
+			break;
+
+		auto &mc_schedu = mcs_schedu[idx];
 		if(mc.s1 == mc_schedu.dst)
 			r += k;
 		if(mc.s2 == mc_schedu.dst)
@@ -253,7 +257,7 @@ float get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx)
 //		if(mc.s2 == mc_schedu.s1 || mc.s2 == mc_schedu.s2)
 //			r+=k2;
 
-		k -= k/n;
+		k /= 6;
 	}
 	return r;
 }
