@@ -186,10 +186,12 @@ static float critical_path_score_rate = init_score;
 static float bottleneck_score = init_score;
 static float pressure_score = init_score;
 static float prede_is_running_score = init_score;
+int schedu_score_depth;
+F64 schedu_score_rate = init_score;
 
 static void read_config()
 {
-	FILE *fp = fopen("/home/x/workspace/vsc/score_config.txt", "r");
+	FILE *fp = fopen("score_config.txt", "r");
 	if (!fp)
 		ERR("missing score_config.txt");
 
@@ -212,6 +214,10 @@ static void read_config()
 				pressure_score = val;
 			else if (strcmp(key, "prede_is_running_score") == 0)
 				prede_is_running_score = val;
+			else if (strcmp(key, "schedu_score_depth") == 0)
+				schedu_score_depth = val;
+			else if (strcmp(key, "schedu_score_rate") == 0)
+				schedu_score_rate = val;
 			else if (strchr(line, '#'))
 				continue;
 			else
@@ -226,6 +232,8 @@ static void read_config()
 	assert(bottleneck_score != init_score);
 	assert(pressure_score != init_score);
 	assert(prede_is_running_score != init_score);
+	assert(schedu_score_depth >= 0);
+	assert(schedu_score_rate != init_score);
 
 	LOG("%f", last_use_score);
 }

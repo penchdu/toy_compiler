@@ -97,9 +97,9 @@ const char *Semantic_string[SEM_INVALID + 1] = {
 };
 
 const char *Type_string[INVALID_TYPE + 1] = {
-	[INT] = "INT",
-	[FLOAT] = "FLOAT",
-	[VOID] = "VOID",
+	[TYPE_INT] = "INT",
+	[TYPE_FLOAT] = "FLOAT",
+	[TYPE_VOID] = "VOID",
 	[INVALID_TYPE] = "INVALID_TYPE",
 };
 

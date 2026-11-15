@@ -121,7 +121,7 @@ struct Symbol
 	int out_symb_ssa_idx = -1;
 	int out_base_vr = -1;
 
-	Type type = INT;
+	Type type = TYPE_INT;
 	//	int value;
 
 	string src;
@@ -145,7 +145,7 @@ struct Symbol
 };
 struct SymbolFunc
 {
-	Type return_type = INT;
+	Type return_type = TYPE_INT;
 	string name;
 	int argc = 0;
 	Scope *func_scope;
@@ -256,12 +256,12 @@ public:
 
 		case TK_VAR:
 			sem_stamp = SEM_VAR;
-			type = INT;
+			type = TYPE_INT;
 			break;
 
 		case TK_CONST_NUM:
 			sem_stamp = SEM_IMMEDIATE;
-			type = INT;
+			type = TYPE_INT;
 			const_value = atoi(_token.src.c_str());
 			break;
 

@@ -100,9 +100,9 @@ enum Type get_declare_type(enum TokenStamp ty)
 	switch (ty)
 	{
 	case TK_INT:
-		return INT;
+		return TYPE_INT;
 	case TK_FLOAT:
-		return FLOAT;
+		return TYPE_FLOAT;
 	default:
 		return INVALID_TYPE;
 	}

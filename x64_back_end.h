@@ -163,13 +163,17 @@ enum McStatue{
 	RUNNING,
 	FINISHED,
 };
+
+typedef double F64;
+//typedef float F64;
+
 struct ScheduleScore {
 	int mc_idx = -1;
 	int latency = 0;
 	bool can_emit = 0;
 	int pr_increase = 0;
 //	int left_use = -1;
-	float score = 0;
+	F64 score = 0;
 };
 
 static int mcidx = 0;
@@ -291,7 +295,7 @@ bool get_function_unit(MachineCodeStamp stamp);
 int reamining_use_cnt(Scope *scp, const X64mc &mc, int vr);
 void release_dead_vr(Scope *scp, X64mc &mc, int mc_idx);
 
-float get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx);
+F64 get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx);
 int mc_select2(Scope *scp, vector<X64mc> &mcO1);
 void init_select2();
 void schedule();

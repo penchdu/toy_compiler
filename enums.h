@@ -157,9 +157,9 @@ enum OpPriority
 };
 enum Type
 {
-	INT,
-	FLOAT,
-	VOID,
+	TYPE_INT,
+	TYPE_FLOAT,
+	TYPE_VOID,
 	INVALID_TYPE,
 };
 

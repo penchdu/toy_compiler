@@ -137,7 +137,7 @@ static int case_sem_var(Ast *p)
 //}
 int ariable_declare(Ast *ty)
 {
-	assert(ty->type == INT);
+	assert(ty->type == TYPE_INT);
 	assert(ty->left);
 	assert(ty->right == nullptr);
 	assert(ty->parent == nullptr);

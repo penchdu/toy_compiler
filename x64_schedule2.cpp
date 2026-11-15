@@ -15,6 +15,9 @@ extern vector<ScheduleScore> ready;
 extern vector<int> running;
 extern int live_pr_cnt;
 
+extern int schedu_score_depth;
+extern F64 schedu_score_rate;
+
 int live_pr_cnt2 = 0;
 vector<bool> have_pr;
 vector<bool> have_pr2;
@@ -221,23 +224,30 @@ int get_schedu_reference(Scope *scp, int vr)
 {
 	vector<X64mc> &mcs_schedu = scp->bb->mc_schedu;
 
+	int n = 3;
 	int c = mcs_schedu.size() - 1;
-	for(int i = c; i >= 0 && i >= c - 2; i--)
+	for(int i = 0; i < n; i++)
 	{
-		auto &mc_schedu = mcs_schedu[i];
+		int idx = c - i;
+		if(idx < 0)
+			break;
+
+		auto &mc_schedu = mcs_schedu[idx];
 		if (vr == mc_schedu.dst || vr == mc_schedu.s1 || vr == mc_schedu.s2)
-			return c - i;
+			return i;
 	}
 	return 1000;
 }
-float get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx)
+F64 get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx)
 {
 	vector<X64mc> &mcs_schedu = scp->bb->mc_schedu;
 	auto &mc = mcO1[idx];
 
-	float r = 0;
-	float k = 1;
-	const int n = 3;
+	F64 r = 0;
+	F64 k = 1;
+	F64 k2 = k/2;
+	k2=0;
+	int n = (int)schedu_score_depth;
 	int c = mcs_schedu.size() - 1;
 	for(int i = 0; i < n; i++)
 	{
@@ -251,13 +261,24 @@ float get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx)
 		if(mc.s2 == mc_schedu.dst)
 			r += k;
 
-//		int k2 =k/30;
-//		if(mc.s1 == mc_schedu.s1 || mc.s1 == mc_schedu.s2)
-//			r+=k2;
-//		if(mc.s2 == mc_schedu.s1 || mc.s2 == mc_schedu.s2)
-//			r+=k2;
+		if(mc.s1 >= 0 && vr_ast(mc.s1)->symb_stamp != SYMB_IMMEDIATE)
+		{
+			if(mc.s1 == mc_schedu.s1)
+				r+=k2;
+			if(mc.s1 == mc_schedu.s2)
+				r+=k2;
+		}
 
-		k /= 6;
+		if (mc.s2 >= 0 && vr_ast(mc.s2)->symb_stamp != SYMB_IMMEDIATE)
+		{
+			if (mc.s2 == mc_schedu.s1)
+				r += k2;
+			if (mc.s2 == mc_schedu.s2)
+				r += k2;
+		}
+
+		k /= schedu_score_rate;
+		k2/=schedu_score_rate;
 	}
 	return r;
 }
@@ -305,7 +326,7 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 		MachineCodeStamp mc_stamp = mc.stamp;
 
 //		r.score += -r.pr_increase;
-		float pr_score = 1;
+		F64 pr_score = 1;
 		if(mc.dst != -1)	// && mc.dst not have pr
 			r.score -= pr_score;
 		if(reamining_use_cnt(scp, mc, mc.s1) == 1)
@@ -319,7 +340,7 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 		if(reamining_use_cnt(scp, mc, mc.s2) == 1 && get_schedu_reference(scp, mc.s1) <= 1)
 			r.score += 3;
 
-		float rate = ((float) r.latency / (max_latency + 0.001));
+		F64 rate = ((F64) r.latency / (max_latency + 0.001));
 		r.score += rate * 0.2;
 
 		if(r.latency == max_latency)
@@ -328,7 +349,7 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 		have_pr2 = have_pr;
 		consume_cnt2 = scp->consume_cnt_in_bb;
 
-		float m;
+		F64 m;
 //		m = get_deep(scp, mcO1, mc_idx);
 //		LOG("get_deep %d", m);
 //		r.score += m;
@@ -337,7 +358,7 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 		LOG("get_schedu_score: %%%d %f", mcO1[mc_idx].dst, m);
 		r.score += m;
 
-		float bottleneck_score = 1;
+		F64 bottleneck_score = 1;
 //		bool is_bottleneck = false;
 //		int bottleneck_succ = -1;
 //		int succ_pending_preds = 0;
@@ -360,7 +381,7 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 		if (a)
 		{
 			r.score -= m;
-//			r.score -= 3;
+//			r.score -= a;
 		}
 //		else
 //			r.score += bottleneck_score * 0;
@@ -386,7 +407,7 @@ int mc_select2(Scope *scp, vector<X64mc> &mcO1)
 //			r.score -= last_use_score;
 	}
 
-	float mx_score = -1e9f;
+	F64 mx_score = -1e9;
 	int idx_emit = -1;
 	for (int i = 0; i < ready.size(); i++)
 	{

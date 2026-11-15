@@ -34,9 +34,7 @@ int main(int argc, char **argv)
 	schedule();
 	reg_alloc_O1();
 
-	if (argc == 1
-//		&& strcmp(file, "./test/1.c") == 0
-		)
+	if (argc == 1)
 	{
 		system("gcc  print_test.c  a0.s  -o  a0  -O0");
 		system("gcc  print_test.c  a1.s  -o  a1  -O0");

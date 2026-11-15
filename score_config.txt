@@ -29,3 +29,8 @@ prede_is_running_score=2.5
 
 #-424
 #prede_is_running_score=0
+
+
+schedu_score_depth=11
+schedu_score_rate=6.0
+
