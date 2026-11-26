@@ -12,6 +12,7 @@ vector<int> prev_write;
 vector<vector<int>> prev_read;
 vector<McDepend> mcs_predecessor;
 vector<McDepend> mcs_successor;
+vector<int> not_ready_pred_cnt;
 
 void create_dependcy_RAW(int a, int b)
 {
@@ -232,7 +233,7 @@ int get_mc_latency(vector<X64mc> &x64mc, int mc_id)
 	chain_latency += mx;
 	return chain_latency;
 }
-void gen_schdu_chain_latency(vector<X64mc> &x64mc)
+void gen_schd_chain_latency(vector<X64mc> &x64mc)
 {
 	for (int i = 0; i < mcs_successor.size(); i++)
 		get_mc_latency(x64mc, i);

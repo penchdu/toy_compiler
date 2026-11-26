@@ -13,8 +13,8 @@ int test(int dummy)
         x = x - 1;
         y = y + 1;
         bound = bound + 1;
-        a0 = (a0 + b0) / 2 + x; a1 = (a1 + b1) / 2 + y;
-        c0 = (c0 + d0) / 2 + x; c1 = (c1 + d1) / 2 + bound;
+        a0 = (a0 + b0) * 2 + x; a1 = (a1 + b1) * 2 + y;
+        c0 = (c0 + d0) * 2 + x; c1 = (c1 + d1) * 2 + bound;
 
         int u = 24;
         int v = 2;
@@ -23,12 +23,12 @@ int test(int dummy)
             u = u - 1;
             v = v + 1;
             bound = bound + 1;
-            a2 = (a2 + c2) / 2 + u; a3 = (a3 + c3) / 2 + v;
-            b2 = (b2 + d2) / 2 + u; b3 = (b3 + d3) / 2 + bound;
+            a2 = (a2 + c2) * 2 + u; a3 = (a3 + c3) * 2 + v;
+            b2 = (b2 + d2) * 2 + u; b3 = (b3 + d3) * 2 + bound;
         }
 
-        b0 = (b0 + a3) / 2 + x; d0 = (d0 + b3) / 2 + y;
-        c2 = (c2 + a1) / 2 + bound; d2 = (d2 + b1) / 2 + x;
+        b0 = (b0 + a3) * 2 + x; d0 = (d0 + b3) * 2 + y;
+        c2 = (c2 + a1) * 2 + bound; d2 = (d2 + b1) * 2 + x;
     }
 
     return a0 + a1 + a2 + a3 + b0 + b1 + b2 + b3

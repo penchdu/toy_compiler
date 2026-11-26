@@ -7,6 +7,7 @@
 
 #include "frontend.h"
 #include "x64_back_end.h"
+#include <chrono>
 
 extern Scope file_scp;
 
@@ -94,7 +95,7 @@ static int trace_ast_down_up_gen_tac(vector<Tac> &tacs, Ast *p)
 static void replace_ssa(Scope *scp, int a, int b)
 {
 	LOG();
-	vector<Tac> &tacs = scp->bb->tacO0;
+	vector<Tac> &tacs = scp->bb->tac_O0;
 	for(auto &r : tacs)
 	{
 		if(r.dst == a) r.dst = b;
@@ -118,10 +119,11 @@ static void insert_copy_ssa(Scope *scp, Scope *tail)
 		t.dst = symb->out_base_vr;
 		t.s1 = symb->ssa.back();
 
-		LOG("new_ssa_scp %s", symb->ssa_scp.back()->name.c_str());
-		vector<Tac> &tacs = tail->bb->tacO0;
+//		LOG("new_ssa_scp %s", symb->ssa_scp.back()->name.c_str());
+		vector<Tac> &tacs = tail->bb->tac_O0;
 		tacs.push_back(t);
 #else
+		// TODO cause div error
 		int a = symb->ssa.back();
 		int b = symb->out_base_vr;
 		replace_ssa(scp, a, b);
@@ -133,17 +135,43 @@ static bool gen_tac_O0(Scope *scp)
 {
 	assert(scp->bb);
 
+	if(scp->sem_stamp == SEM_CONTINUE || scp->sem_stamp == SEM_BREAK)
+	{
+//		Scope *parent = scp->parent;
+//		for(int i = 0; i < parent->clds.size(); i++)
+//		{
+//
+//		}
+
+		Scope *tail = get_inner_tail_of_scope(scp);
+
+
+		for (int i = 0; i < scp->copy_ssa_list.size(); i += 2)
+		{
+			Tac t;
+			t.sem_stamp = SEM_OPERATOR;
+			t.op = OP_COPY_SSA;
+			t.dst = scp->copy_ssa_list[i];
+			t.s1 = scp->copy_ssa_list[i+1];
+
+		//		LOG("new_ssa_scp %s", symb->ssa_scp.back()->name.c_str());
+			vector<Tac> &tacs = tail->bb->tac_O0;
+			tacs.push_back(t);
+		}
+
+		return false;
+	}
+
 //	LOG("scp %s", scp->name.c_str());
 	if (scp->sem_stamp == SEM_bb_terminate)	// TODO if support goto, use jmp_in.size() == 0 ?
 	{
 //		insert_copy_ssa(scp->temp_outer_symb_table);
-
-		printf("%s have a SEM_bb_terminate scope %s\n", scp->parent->name.c_str(), scp->name.c_str());
+		LOG("%s have a SEM_bb_terminate scope %s", scp->parent->name.c_str(), scp->name.c_str());
 		return true;
 	}
 
 	for (auto *p : scp->asts)
-		trace_ast_down_up_gen_tac(scp->bb->tacO0, p);
+		trace_ast_down_up_gen_tac(scp->bb->tac_O0, p);
 
 	bool bb_terminated = 0;
 	for (Scope *p : scp->clds)
@@ -153,18 +181,24 @@ static bool gen_tac_O0(Scope *scp)
 			break;
 	}
 
-	if (bb_terminated && scp->sem_stamp == SEM_INVALID)
+	if (bb_terminated)
 	{
 		//scp->jmp_in.size() == 0
 //			scp->sem_stamp != SEM_COND_JMP
 //			&& scp->sem_stamp != SEM_WHILE_BODY
 //			&& scp->sem_stamp != SEM_JMP
+
+		if(scp->sem_stamp == SEM_WHILE_BODY
+			|| scp->sem_stamp == SEM_IF_then
+			|| scp->sem_stamp == SEM_IF_else)
+			return false;
+
 		return true;
 	}
 
 	if (!scp->is_virtual && scp->depth > 1)
 	{
-		LOG("scp %s %lu", scp->name.c_str(), scp->outer_symb_table.size());
+		LOG("insert_copy_ssa, scp %s %lu", scp->name.c_str(), scp->outer_symb_table.size());
 		Scope *tail = get_inner_tail_of_scope(scp);
 		insert_copy_ssa(scp, tail);
 	}
@@ -187,9 +221,9 @@ static void dump_tac(Scope *scp, Optimize_level level)
 	vector<Tac> *tac = 0;
 
 	if (level == O0)
-		tac = &bb->tacO0;
+		tac = &bb->tac_O0;
 	else if (level == O1)
-		tac = &bb->tacO1;
+		tac = &bb->tac_O1;
 	else
 		ERR();
 
@@ -299,14 +333,14 @@ static void u(int a, int b)
 static void gen_tac_O1(Scope *scp)
 {
 	BasicBlock *bb = scp->bb;
-	bb->tacO1 = bb->tacO0;
+	bb->tac_O1 = bb->tac_O0;
 
 	for (Scope *p : scp->clds)
 		gen_tac_O1(p);
 }
 static void union_transient_vr(Scope *scp)
 {
-	vector<Tac> &tac = scp->bb->tacO1;
+	vector<Tac> &tac = scp->bb->tac_O1;
 
 	vr_union.clear();
 	vr_union.resize(vr_size, -1);
@@ -463,7 +497,7 @@ static void copy_propagation(Scope *scp)
 }
 static void elimicate_transient_vr(Scope *scp)
 {
-	vector<Tac> &tac = scp->bb->tacO1;
+	vector<Tac> &tac = scp->bb->tac_O1;
 
 	for (int i = 0; i < tac.size();)
 	{
@@ -499,7 +533,7 @@ static void rm_dead_code(Scope *scp)
 	for (int i = scp->clds.size() - 1; i >= 0; i--)
 		rm_dead_code(scp->clds[i]);
 
-	vector<Tac> &tacs = scp->bb->tacO1;
+	vector<Tac> &tacs = scp->bb->tac_O1;
 
 	for (int i = tacs.size() - 1; i >= 0; i--)
 	{
@@ -532,7 +566,7 @@ static void rm_dead_code(Scope *scp)
 			scp->use_cnt_in_bb[tac.s2]--;
 		}
 
-		LOG("rm %s %%%d", vr_name(tac.dst), tac.dst);
+//		LOG("rm %s %%%d", vr_name(tac.dst), tac.dst);
 		tacs.erase(tacs.begin() + i);
 	}
 }
@@ -563,9 +597,26 @@ static void collect_add_operands(vector<Tac> &tacs, vector<int> &def_idx, int vr
 	else
 	ops.push_back(t.s2);
 }
+struct UseCntComparator {
+	int max_cnt;
+	bool operator()(int a, int b) const
+	{
+		int ca = vr_use_cnt[a], cb = vr_use_cnt[b];
+		if (ca != cb)
+			return ca > cb;
+		bool hi = (ca == max_cnt);
+		return hi ? (a < b) : (a > b);
+	}
+};
+static bool transient_first_cmp(int a, int b)
+{
+	bool ta = vr_symb(a)->stamp == SYMB_PRIVATE_transient;
+	bool tb = vr_symb(b)->stamp == SYMB_PRIVATE_transient;
+	return ta && !tb;
+}
 static void reassociate(Scope *scp)
 {
-	vector<Tac> &tacs = scp->bb->tacO1;
+	vector<Tac> &tacs = scp->bb->tac_O1;
 
 	if (tacs.size() > 0)
 	{
@@ -614,23 +665,13 @@ static void reassociate(Scope *scp)
 				int max_cnt = 0;
 				for (int o : ops)
 					max_cnt = std::max(max_cnt, vr_use_cnt[o]);
-				std::sort(ops.begin(), ops.end(), [&](int a, int b)
-				{
-					int ca = vr_use_cnt[a], cb = vr_use_cnt[b];
-					if (ca != cb)
-					return ca > cb;
-					bool hi = (ca == max_cnt);
-					return hi ? (a < b) : (a > b);
-				});
+				UseCntComparator cmp;
+				cmp.max_cnt = max_cnt;
+				std::sort(ops.begin(), ops.end(), cmp);
 			}
 			else
 			{
-				std::stable_sort(ops.begin(), ops.end(), [&](int a, int b)
-				{
-					bool ta = vr_symb(a)->stamp == SYMB_PRIVATE_transient;
-					bool tb = vr_symb(b)->stamp == SYMB_PRIVATE_transient;
-					return ta && !tb;
-				});
+				std::stable_sort(ops.begin(), ops.end(), transient_first_cmp);
 			}
 
 			int acc = ops[0];
@@ -655,18 +696,32 @@ void three_addr_code_O0()
 	printf("\n========== tac O0 ==========\n");
 	dump_tac(&file_scp, O0);
 }
+static void mark_tacO1(const char *name)
+{
+	static std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+	auto t1 = std::chrono::steady_clock::now();
+	printf("[tacO1] %-24s +%.3fs\n", name,
+		std::chrono::duration<double>(t1 - t0).count());
+	t0 = t1;
+}
 void three_addr_code_O1()
 {
+	mark_tacO1("start");
 	gen_tac_O1(&file_scp);
+	mark_tacO1("gen_tac_O1");
 //	union_transient_vr(&file_scp);
 
 	elimicate_transient_vr(&file_scp);
+	mark_tacO1("elimicate_transient_vr");
 //	copy_propagation(&file_scp);
 	gen_use_cnt();
+	mark_tacO1("gen_use_cnt#1");
 	rm_dead_code(&file_scp);
+	mark_tacO1("rm_dead_code");
 //	reassociate(&file_scp);
 
 	gen_use_cnt();
+	mark_tacO1("gen_use_cnt#2");
 
 	printf("\n========== tac O1==========\n");
 	dump_tac(&file_scp, O1);

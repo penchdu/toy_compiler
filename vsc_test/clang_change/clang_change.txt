@@ -1,0 +1,335 @@
+=== clang18 裁剪体系总览 ===
+
+【说明】原 "6PR" 指"6 个寄存器 + 裁剪 pass"两件事，其中"6 个寄存器"的限制
+  已于 2026-11-21 完全还原（getReservedRegs / -ffixed 均已移除），现在
+  clang18/gcc6 都使用全部 14 个通用寄存器。裁剪版 clang 在脚本中统一命名为
+  clang18（可执行文件为 clang-20.1.8），详见 clang18_changes.txt 第十五节。
+
+目标: 通过环境变量 clang18_XXX=0 可关闭 clang 中任意优化 pass，
+      实现与 VSC 的公平对比（VSC 无中端管线、无后端优化）。
+
+分类: 前端 → 中端 → 后端(RA前 → RA → RA后 → X86 PreEmit)
+
+
+================================================================================
+一、前端 (Frontend / Clang AST)
+================================================================================
+
+无。Clang 前端生成 AST 不做优化，所有算术折叠均发生在中端/后端。
+
+
+================================================================================
+二、中端 (Midend / IR-level)
+================================================================================
+
+文件: llvm/lib/Passes/PassBuilderPipelines.cpp
+
+2.1 核心代数折叠 (O1 关键)
+────────────────────────────────
+  InstCombine        - 跨语句算术折叠 (n+n+n→3n, n+(n+1)→2n+1)
+  InstSimplify        - 身份/抵消简化 (X+0→X, X-X→0)
+  Reassociate         - 结合律重排
+  AggressiveInstCombine - 激进指令组合
+  LowerConstantIntrinsics - 常量 intrinsic 降低
+
+2.2 基本块/控制流
+────────────────────────────────
+  SimplifyCFG         - CFG 简化 (含 hoistCommonInsts/sinkCommonInsts)
+  LoopSimplifyCFG     - 循环 CFG 简化
+
+2.3 标量优化
+────────────────────────────────
+  SROA                - 标量替换聚合
+  EarlyCSE            - 基本块内公共子表达式消除
+  GVN                 - 全局值编号 (跨块公共子表达式消除)
+  Float2Int           - 浮点转整型优化
+  SCCP                - 稀疏条件常量传播
+  BDCE                - 基于位的死代码消除
+  ADCE                - 激进死代码消除
+  MemCpyOpt           - memcpy 优化
+  DivRemPairs         - div/rem 成对优化
+  TailCallElim        - 尾调用消除
+  LibCallsShrinkWrap  - libcall shrink wrap
+  PeepholeEPCallbacks - peephole 回调
+
+2.4 循环优化
+────────────────────────────────
+  LoopRotate          - 循环旋转
+  LoopDeletion        - 死循环删除
+  LoopDistribute      - 循环分布
+  LoopSink            - 循环指令下沉
+  LoopInstSimplify    - 循环指令简化
+  LICM                - 循环不变量提升
+  SimpleLoopUnswitch  - 简单循环外提
+  LoopFlatten         - 循环展平
+  LoopIdiomRecognize  - 循环惯用语识别 (memset/memcpy)
+  IndVarSimplify      - 归纳变量简化
+  LoopInterchange     - 循环交换
+  LoopVectorize       - 循环向量化
+  LoopLoadElim        - 循环加载消除
+  VectorCombine       - 向量指令组合
+  SLPVectorizer       - SLP 向量化
+
+2.5 模块级/跨函数
+────────────────────────────────
+  ConstantMerge       - 全局常量合并
+  GlobalOpt           - 全局优化
+  GlobalDCE           - 全局死代码消除
+  IPSCCP              - 跨过程常量传播
+  CalledValuePropagation - 被调用值传播
+  AlwaysInliner       - alwaysinline 内联
+  Inliner             - 通用内联
+  DeadArgElim         - 死参数消除
+  CoroElide           - 协程省略
+  OpenMPOpt           - OpenMP 优化
+  Attributor          - 属性推导
+
+
+================================================================================
+三、后端 - RA 前 (Backend / Pre-RA)
+================================================================================
+
+文件: llvm/lib/CodeGen/TargetPassConfig.cpp
+      llvm/lib/Target/X86/X86TargetMachine.cpp
+
+  PreRAScheduler            - RA 前指令调度 (addPreISel)
+  EarlyMachineLICM          - 机器级循环不变量提升 (addPreISel, -O1+)
+  MachineCSE                - 机器级公共子表达式消除 (addPreISel, -O1+)
+  MachineSinking            - 机器级指令下沉 (addPreISel, -O1+)
+  PeepholeOptimizer         - 窥孔优化 (addPreISel, -O1+)
+
+3.1 addMachineSSAOptimization (2026-11-03 新增)
+────────────────────────────────
+  EarlyTailDuplicate        - Pre-RA 尾块复制 (TargetPassConfig)
+  OptimizePHIs              - PHI 节点优化 (TargetPassConfig)
+  X86DomainReassignment     - 执行域重分配 (X86, int/SSE)
+
+3.2 addILPOpts (2026-11-03 新增)
+────────────────────────────────
+  EarlyIfConverter          - 早 if 转换 (if-conversion, 分支转 cmov)
+  MachineCombiner           - 机器指令重关联 (reassociation, 改变表达式树)
+  X86CmovConverter          - cmov 转换 (select → cmov 条件传送)
+
+3.3 addPreRegAlloc (2026-11-03 新增)
+────────────────────────────────
+  LiveRangeShrink           - 活跃区间收缩 (直接影响寄存器压力/spill)
+  X86FixupSetCC             - setcc 指令修正 (setcc + zext 合并)
+  X86OptimizeLEAs           - LEA 指令优化 (影响 add 指令计数)
+  X86CallFrameOptimization  - 调用栈帧优化 (push 序列合并)
+  X86AvoidStoreForwardingBlocks - 避免 store-to-load 转发阻塞
+  X86FlagsCopyLowering      - EFLAGS 复制降低
+
+  DAGCombine                - SelectionDAG 层化简
+    文件: llvm/lib/CodeGen/SelectionDAG/SelectionDAGISel.cpp
+    环境变量: clang18_DAGCombine
+  SDAGCSE                   - SelectionDAG 层公共子表达式消除
+    环境变量: clang18_SDAGCSE
+
+
+================================================================================
+四、后端 - 寄存器分配 (Backend / RA)
+================================================================================
+
+  Greedy RA                 - 贪婪寄存器分配器 (核心，不做开关)
+  RegisterCoalescer        - 寄存器合并 (消除 copy 指令)
+  DetectDeadLanes           - 死寄存器通道消除 (addOptimizedRegAlloc, -O1+)
+  InitUndef                 - 未定义寄存器初始化 (addOptimizedRegAlloc, -O1+)
+  ProcessImplicitDefs       - 隐式定义处理 (addOptimizedRegAlloc, -O1+)
+  RenameIndependentSubregs  - 子寄存器重命名 (addOptimizedRegAlloc, -O1+)
+  PostRewrite               - 后重写优化 (addOptimizedRegAlloc, -O1+)
+  MachineCopyPropagation    - 冗余 copy 消除 (addOptimizedRegAlloc, -O1+)
+  MachineLICM               - 机器级循环不变量提升 (addOptimizedRegAlloc, -O1+)
+  StackSlotColoring         - 合并不相交栈槽 (addOptimizedRegAlloc, -O1+)
+
+
+================================================================================
+五、后端 - RA 后 (Backend / Post-RA)
+================================================================================
+
+文件: llvm/lib/CodeGen/TargetPassConfig.cpp
+
+5.1 晚期优化 (addMachineLateOptimization)
+────────────────────────────────
+  MachineLateInstrsCleanup  - 后期指令清理
+  BranchFolder              - 相同分支合并
+  TailDuplicate             - 尾部复制
+  PostRAMachineCopyPropagation - RA 后 copy 传播
+
+5.2 RA 后新增 (2026-10-26)
+────────────────────────────────
+  PostRAMachineSinking      - RA 后指令下沉 (addMachinePasses, -O1+)
+                              把指令沉入后继块，减少冗余执行路径
+  ImplicitNullChecks        - 隐式空指针检查折叠 (addMachinePasses, -O1+)
+  ShrinkWrap                - 栈帧收缩包裹 (延迟 push/pop 到真正需要处)
+
+5.3 RA 后调度/布局
+────────────────────────────────
+  PostRAScheduler           - RA 后指令重排，减少流水线阻塞 (addMachinePasses, -O1+)
+  BlockPlacement            - 基本块布局优化 (addMachinePasses, -O1+)
+
+5.4 机器级轮廓
+────────────────────────────────
+  MachineOutliner           - 机器代码轮廓提取 (addMachinePasses)
+
+
+================================================================================
+六、后端 - X86 PreEmit (Backend / X86 Target-Specific)
+================================================================================
+
+文件: llvm/lib/Target/X86/X86TargetMachine.cpp
+函数: X86PassConfig::addPreEmitPass()
+
+6.1 已有 (2026-10-26 新增)
+────────────────────────────────
+  BreakFalseDeps            - 消除假依赖 (xorps xmm0,xmm0 等), SSE/AVX 相关
+  X86FixupBWInsts           - 修复 byte/word 指令编码问题
+  X86FixupLEAs              - LEA→ADD 转换 (lea rax,[rax*2] → add rax,rax)
+  X86FixupInstTuning        - 微架构指令调优 (指令替换、调度调整)
+  X86DiscriminateMemOps     - 内存操作区分 (profiling)
+  X86SpeculativeExecutionSideEffectSuppression - 推测执行副作用抑制
+
+6.2 无需管理 (无环境变量开关)
+────────────────────────────────
+  X86IndirectBranchTrackingPass - CET IBT 间接分支跟踪
+  X86IssueVZeroUpperPass    - AVX vzeroupper 插入
+  X86FixupVectorConstants   - 向量常量修复
+  X86CompressEVEXPass       - EVEX 编码压缩
+  X86InsertPrefetchPass     - 预取插入
+  X86InsertX87waitPass      - x87 wait 插入
+
+
+================================================================================
+七、其他后端改动
+================================================================================
+
+7.1 InlineSpiller (spill 折叠禁用)
+────────────────────────────────
+  文件: llvm/lib/CodeGen/InlineSpiller.cpp
+  改动: 第 965 行 early return false 禁用 spill code folding
+  作用: 避免 clang 后端对 spill 代码做额外优化
+
+7.2 LEA 指令选择 (selectLEAAddr)
+────────────────────────────────
+  文件: llvm/lib/Target/X86/X86ISelDAGToDAG.cpp
+  改动: selectLEAAddr return false，禁用 LEA 指令选择
+
+
+================================================================================
+八、环境变量汇总
+================================================================================
+
+方式: 运行时设置 clang18_XXX=0 禁用对应 pass
+      未设置 = 默认启用（clang 行为不变）
+
+中端 (45):
+  clang18_SimplifyCFG=0
+  clang18_LoopRotate=0
+  clang18_LoopSimplifyCFG=0
+  clang18_SROA=0
+  clang18_EarlyCSE=0
+  clang18_GVN=0
+  clang18_Float2Int=0
+  clang18_InstCombine=0
+  clang18_InstSimplify=0
+  clang18_AggressiveInstCombine=0
+  clang18_LibCallsShrinkWrap=0
+  clang18_PeepholeEPCallbacks=0
+  clang18_Reassociate=0
+  clang18_LowerConstantIntrinsics=0
+  clang18_LoopInstSimplify=0
+  clang18_LICM=0
+  clang18_SimpleLoopUnswitch=0
+  clang18_LoopFlatten=0
+  clang18_LoopIdiomRecognize=0
+  clang18_IndVarSimplify=0
+  clang18_LoopDeletion=0
+  clang18_LoopDistribute=0
+  clang18_LoopInterchange=0
+  clang18_LoopSink=0
+  clang18_LoopVectorize=0
+  clang18_LoopLoadElim=0
+  clang18_MemCpyOpt=0
+  clang18_SCCP=0
+  clang18_BDCE=0
+  clang18_CoroElide=0
+  clang18_ADCE=0
+  clang18_OpenMPOpt=0
+  clang18_Attributor=0
+  clang18_IPSCCP=0
+  clang18_CalledValuePropagation=0
+  clang18_ConstantMerge=0
+  clang18_GlobalOpt=0
+  clang18_GlobalDCE=0
+  clang18_AlwaysInliner=0
+  clang18_Inliner=0
+  clang18_DeadArgElim=0
+  clang18_DivRemPairs=0
+  clang18_TailCallElim=0
+  clang18_VectorCombine=0
+  clang18_SLPVectorizer=0
+
+后端 - RA 前 (5):
+  clang18_PreRAScheduler=1
+  clang18_EarlyMachineLICM=0
+  clang18_MachineCSE=0
+  clang18_MachineSinking=0
+  clang18_PeepholeOptimizer=0
+
+后端 - RA 前 addMachineSSAOptimization (3):
+  clang18_EarlyTailDuplicate=1
+  clang18_OptimizePHIs=1
+  clang18_X86DomainReassignment=1
+
+后端 - RA 前 addILPOpts (3):
+  clang18_EarlyIfConverter=0
+  clang18_MachineCombiner=0
+  clang18_X86CmovConverter=0
+
+后端 - RA 前 addPreRegAlloc (6):
+  clang18_LiveRangeShrink=1
+  clang18_X86FixupSetCC=1
+  clang18_X86OptimizeLEAs=1
+  clang18_X86CallFrameOptimization=1
+  clang18_X86AvoidStoreForwardingBlocks=1
+  clang18_X86FlagsCopyLowering=1
+
+后端 - RA (9):
+  clang18_RegisterCoalescer=1
+  clang18_DetectDeadLanes=0
+  clang18_InitUndef=0
+  clang18_ProcessImplicitDefs=0
+  clang18_RenameIndependentSubregs=0
+  clang18_StackSlotColoring=0
+  clang18_PostRewrite=0
+  clang18_MachineCopyPropagation=0
+  clang18_MachineLICM=0
+
+后端 - RA 后 (7):
+  clang18_MachineLateInstrsCleanup=0
+  clang18_BranchFolder=0
+  clang18_TailDuplicate=0
+  clang18_PostRAMachineCopyPropagation=0
+  clang18_PostRAMachineSinking=0
+  clang18_ImplicitNullChecks=0
+  clang18_ShrinkWrap=1
+
+后端 - RA 后调度 (2):
+  clang18_PostRAScheduler=0
+  clang18_BlockPlacement=0
+
+后端 - 机器轮廓 (1):
+  clang18_MachineOutliner=0
+
+后端 - X86 PreEmit (8):
+  clang18_BreakFalseDeps=0
+  clang18_X86FixupBWInsts=0
+  clang18_X86FixupLEAs=0
+  clang18_X86FixupInstTuning=0
+  clang18_X86ExecutionDomainFix=1
+  clang18_X86PadShortFunctions=1
+  clang18_X86DiscriminateMemOps=1
+  clang18_X86SpeculativeExecutionSideEffectSuppression=1
+
+其他 (2):
+  clang18_DAGCombine=0       (SelectionDAG 层化简)
+  clang18_SDAGCSE=0          (SelectionDAG 层 CSE)

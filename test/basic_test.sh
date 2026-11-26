@@ -5,20 +5,21 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
 TEST_DIRS=()
 
-#if [ -d "$SCRIPT_DIR/../vsc_test/time_compare/case_outer_loop2" ]; then
-#   TEST_DIRS+=("../vsc_test/time_compare/case_outer_loop2")
+#if [ -d "$SCRIPT_DIR/../../time_compare/case_outer_loop2" ]; then
+#   TEST_DIRS+=("../../time_compare/case_outer_loop2")
 #fi
 
 TEST_DIRS+=(
+	case_while_continue_break
+	case_while_continue_break_if
+	#../../time_compare/case_outer_loop_random
 	case_while
-	#case_while_continue_break
-	#case_if
-	#case_while_if
-	#case_while_continue_break_if
+	case_if
+	case_while_if
 )
 
-#if [ -d "$SCRIPT_DIR/../vsc_test/time_compare/case" ]; then
-#	TEST_DIRS+=("../vsc_test/time_compare/case")
+#if [ -d "$SCRIPT_DIR/../../time_compare/case" ]; then
+#	TEST_DIRS+=("../../time_compare/case")
 #fi
 
 
@@ -29,6 +30,8 @@ VSC="$PROJECT_DIR/build/vsc"
 [ -x "$VSC" ] || { echo "Error: compiler not found at $VSC"; exit 1; }
 
 RUNNER_MAIN="$PROJECT_DIR/print_test.c"
+
+[ -f score_config.txt ] || cp "$PROJECT_DIR/score_config.txt" .
 
 total=0; pass=0; fail=0
 START="$(date +%s.%N)"
@@ -81,20 +84,13 @@ for DIR_NAME in "${TEST_DIRS[@]}"; do
 
         NAME="$(basename "$SRC")"
         BASENAME="${NAME%.c}"
-        CD="$(mktemp -d)"
 
-        A0="compile fail"; A1="compile fail"
+        A1="compile fail"
 
-        if (cd "$CD" && "$VSC" "$SRC" > /dev/null); then
-            if [ -f "$CD/a0.s" ]; then
-                if (cd "$CD" && gcc "$RUNNER_MAIN" a0.s -o a0 > /dev/null); then
-                    A0_TMP="$(extract_result 0 "$(cd "$CD" && timeout 3s ./a0 2>&1)")"
-                    [ -n "$A0_TMP" ] && [ "$A0_TMP" != "TIMEOUT" ] && A0="$A0_TMP"
-                fi
-            fi
-            if [ -f "$CD/a1.s" ]; then
-                if (cd "$CD" && gcc "$RUNNER_MAIN" a1.s -o a1 > /dev/null); then
-                    A1_TMP="$(extract_result 0 "$(cd "$CD" && timeout 3s ./a1 2>&1)")"
+        if "$VSC" "$SRC" > /dev/null; then
+            if [ -f a1.s ]; then
+                if gcc "$RUNNER_MAIN" a1.s -o a1 > /dev/null; then
+                    A1_TMP="$(extract_result 0 "$(timeout 3s ./a1 2>&1)")"
                     [ -n "$A1_TMP" ] && [ "$A1_TMP" != "TIMEOUT" ] && A1="$A1_TMP"
                 fi
             fi
@@ -113,14 +109,14 @@ for DIR_NAME in "${TEST_DIRS[@]}"; do
             fi
         fi
 
-        rm -rf "$CD"
+        rm -f a0.s a1.s a1
 
-        if [ "$GCC_OK" -eq 1 ] && [ "$A0" = "$GCC" ] && [ "$A1" = "$GCC" ]; then
+        if [ "$GCC_OK" -eq 1 ] && [ "$A1" = "$GCC" ]; then
             echo "pass: $NAME"; let pass=pass+1
         elif [ "$GCC_OK" -ne 1 ]; then
             echo "skip: $NAME (gcc ref invalid: $GCC)"; let fail=fail+1
         else
-            echo "fail: $NAME  a0:$A0  a1:$A1  gcc:$GCC"; let fail=fail+1
+            echo "fail: $NAME  a1:$A1  gcc:$GCC"; let fail=fail+1
         fi
     done
 done

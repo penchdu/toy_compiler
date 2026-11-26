@@ -60,20 +60,26 @@
  */
 
 enum X64PhysicReg {
-	EDI,
+	EAX,
 	ECX,
+	EDX,
+	EBX,
+	ESI,
+	EDI,
 	R8D,
 	R9D,
 	R10D,
 	R11D,
-	//	R15D,
-
-//	EAX,
-//	EBX,
+	R12D,
+	R13D,
+	R14D,
+	R15D,
 	X64PR_MAX,
 
 	PR_IMM,
 };
+
+bool is_callee_saved_pr(int pr);
 
 struct VrState
 {
@@ -145,7 +151,7 @@ enum MachineCodeStamp {
 	MC_SAVE_RET,	// reg-reg
 	MC_INVALID,
 };
-struct Mc2mc {
+struct CmpToCmp {
 	MachineCodeStamp mc_cmp;
 	MachineCodeStamp mc_set;
 };
@@ -223,6 +229,8 @@ struct X64mc {
 		int vr_list[3];
 	};
 
+	int ld_off = -1;
+	int st_off = -1;
 //	VrUsage s1_usage;
 //	VrUsage s2_usage;
 
@@ -242,14 +250,15 @@ struct X64mc {
 };
 
 struct BasicBlock {
+	Scope *scp = nullptr;
 	bool is_entry_label = 0;
-	vector<Tac> tacO0;
-	vector<X64mc> mcO0;
+	vector<Tac> tac_O0;
+	vector<X64mc> mc_O0;
 	vector<X64mc> mc_raO0;
 
-	vector<Tac> tacO1;
-	vector<X64mc> mcO1;
-	vector<X64mc> mc_schedu;
+	vector<Tac> tac_O1;
+	vector<X64mc> mc_O1;
+	vector<X64mc> mc_schd;
 	vector<X64mc> mc_raO1;
 	vector<int> vr_unique;
 
@@ -283,44 +292,48 @@ void print_mc_err(const char *prefix, Scope *scp, const X64mc &mc, int idx);
 
 void gen_use_def_chain(vector<X64mc> &x64mc, Scope *scp);
 void dump_chain(vector<X64mc> &x64mc);
-void gen_schdu_chain_latency(vector<X64mc> &x64mc);
+void gen_schd_chain_latency(vector<X64mc> &x64mc);
 
 bool is_private_symb(Scope *scp, int vr);
+bool need_prologue_save_pr(const vector<X64mc> &mcs, int pr);
 void update_vr_consume_cnt(Scope *scp, int vr, int update_value = 1);
 void reset_scope_symb_consume_cnt(Scope *scp, int value);
 void clear_all_vr_consume_cnt(Scope *scp);
 void check_vr_consume_cnt(Scope *scp);
 bool has_function_unit(MachineCodeStamp stamp);
 bool get_function_unit(MachineCodeStamp stamp);
-int reamining_use_cnt(Scope *scp, const X64mc &mc, int vr);
+int reamin_use_cnt(Scope *scp, const X64mc &mc, int vr);
 void release_dead_vr(Scope *scp, X64mc &mc, int mc_idx);
 
 F64 get_schedu_score(Scope *scp, vector<X64mc> &mcO1, int idx);
 int mc_select2(Scope *scp, vector<X64mc> &mcO1);
 void init_select2();
+void mc_schd_backward(Scope *scp);
 void schedule();
 
 const char* pr_name(int pr);
+const char* pr_name_64(int pr);
 const char* pr_name_byte(int pr);
 const char* pr_name_asm(int pr, int vr);
 
 void spill_vr(
     enum Optimize_level method,
+    Scope *scp,
     vector<VrState> &vr_to_pr,
     vector<PrState> &pr_to_vr,
     int vr, vector<X64mc> &mcs,
     const string &tag = "");
 
-int get_pr_O0();
-int get_pr_wave(BasicBlock *bb, int mc_idx, int expect_pr = X64PR_MAX);
-int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr = X64PR_MAX);
+int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr = X64PR_MAX, int reserved_pr_mask = 0);
 int get_pr(enum Optimize_level method,
+    Scope *scp,
 	int expect,
     vector<X64mc> &mcs, BasicBlock *bb, int mc_idx,
     int vr, int u,
-    bool alloc_immediate = false);
+    bool alloc_immediate = false,
+    int reserved_pr_mask = 0);
 
-int get_pr_alloc_imm(enum Optimize_level method, vector<X64mc> &mcs, BasicBlock *bb, int mc_idx, int vr);
+int get_pr_alloc_imm(enum Optimize_level method, Scope *scp, vector<X64mc> &mcs, BasicBlock *bb, int mc_idx, int vr, int reserved_pr_mask = 0);
 
 void dump_asm(const string &asm_file);
 void reg_alloc_O0();
@@ -332,7 +345,7 @@ int check_dead_vr(Scope *scp, vector<X64mc> &mcs, int vr);
 void init_wave(BasicBlock *bb);
 
 int get_free_pr_num(const vector<PrState> &prst, int reserved_pr = X64PR_MAX);
-void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i);
+void ra_O1__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i);
 
 void ra_O1_regular_scope(Scope *scp);
 void ra_O1(Scope *scp);

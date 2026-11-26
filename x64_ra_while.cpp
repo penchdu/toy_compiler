@@ -30,7 +30,7 @@ int get_swap_pr(BasicBlock *bb)
 	if (swap_pr == X64PR_MAX)
 		swap_pr = X64PR_MAX - 1;
 
-	spill_vr(O1, vr_state, pr_state, pr_state[swap_pr].vr, bb->mc_raO1, "get_swap_pr");
+	spill_vr(O1, bb->scp, vr_state, pr_state, pr_state[swap_pr].vr, bb->mc_raO1, "get_swap_pr");
 	pr_state[swap_pr].vr = INVALID_VR;
 	return swap_pr;
 }
@@ -174,7 +174,7 @@ void recover_pr_state(
 		{
 //			LOG("scp %s, recover spill %s=%%%d-%s", scp->name.c_str(),
 //			    vr_name(vr), vr, get_pr_name(pr));
-			spill_vr(O1, now_vr_state, now_pr_state, vr, mcs, " while recover");
+			spill_vr(O1, tail_scope_to_gen_mc, now_vr_state, now_pr_state, vr, mcs, " while recover");
 			spilled++;
 		}
 	}
@@ -306,6 +306,7 @@ void recover_pr_state(
 			//  (now_A_vr == INVALID__VR)
 			mc = X64mc(MC_LD, vr);
 			mc.pr1 = A;
+			mc.ld_off = declare_record.get_vr_off_O1(vr, tail_scope_to_gen_mc);
 			mc.ori_sem = "memory ld while 4, ";
 			mcs.push_back(mc);
 
@@ -402,6 +403,7 @@ void st_additional_dirty_in_cond(Scope *cond, vector<bool> &additional_dirty, in
 		{
 			X64mc mc(MC_ST, vr);
 			mc.pr1 = mcs[i].pr1;
+			mc.st_off = declare_record.get_vr_off_O1(vr, cond);
 			mc.ori_sem = "memory, while dirty st";
 			mcs.insert(mcs.begin() + i + 1, mc);
 			fix++;
@@ -448,6 +450,7 @@ void st_additional_dirty_in_tail(Scope *scp,
 
 		X64mc mc(MC_ST, vr);
 		mc.pr1 = state[vr].pr;
+		mc.st_off = declare_record.get_vr_off_O1(vr, scp);
 		mc.ori_sem = "memory, while spill st dirty ";
 		mcs.push_back(mc);
 	}
@@ -527,6 +530,7 @@ void move_victim_to_pre_cond(
 			assert(mc.pr1 == pre_cond_vr_state[vr].pr);
 
 			spill_vr(O1,
+				while_scp,
 				pre_cond_vr_state,
 			    pre_cond_pr_state,
 			    vr, mcs_while,

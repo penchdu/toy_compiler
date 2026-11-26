@@ -357,6 +357,7 @@ public:
 	vector<Scope*> break_list;
 	bool bb_terminated;
 
+	vector<int> copy_ssa_list;
 	vector<VrState> *scp_vr_state = 0;
 	vector<PrState> *scp_pr_state = 0;
 
@@ -388,6 +389,9 @@ public:
 extern Scope *current_scope_pointer;
 extern Scope file_scp;
 extern int scope_id;
+
+extern vector<int> vr_use_cnt;
+extern vector<int> vr_consume_cnt;
 
 struct VrDeclareRecord
 {
@@ -423,7 +427,7 @@ struct VrDeclareRecord
 		vr_off.push_back(off);
 		ast.push_back(p);
 
-		LOG("%s=%%%d", p->symb->unique_name.c_str(), id);
+//		LOG("%s=%%%d", p->symb->unique_name.c_str(), id);
 		return id;
 	}
 
@@ -441,10 +445,41 @@ struct VrDeclareRecord
 		return id + 1;
 	}
 
+	int get_vr_off_O1(int vr, Scope *scp)
+	{
+		//return get_vr_off(vr);
+		int cur_depth = scp ? scp->depth : 0;
+
+		if (vr_lazy_off[vr] >= 0)
+			return vr_lazy_off[vr];
+
+		if (cur_depth <= ast[vr]->symb->depth)
+		{
+			for (int i = 0; i < size(); i++)
+			{
+				if (vr_lazy_off[i] < 0)
+					continue;
+				if (vr_consume_cnt[i] < vr_use_cnt[i])
+					continue;
+				if (cur_depth > ast[i]->symb->depth)
+					continue;
+				vr_lazy_off[vr] = vr_lazy_off[i];
+				vr_lazy_off[i] = -1;
+				return vr_lazy_off[vr];
+			}
+		}
+
+		next_spill_off += 4;
+		vr_lazy_off[vr] = next_spill_off;
+		return next_spill_off;
+	}
+
 	int id = -1;
-	int offset = 0;
-	vector<int> vr_off;
 	vector<Ast*> ast;
+	int offset = 5 * 16;
+	vector<int> vr_off;
+	vector<int> vr_lazy_off;
+	int next_spill_off = 5 * 16;
 };
 extern VrDeclareRecord declare_record;
 #define vr_ast(vr) declare_record.ast[vr]
@@ -466,15 +501,7 @@ extern VrDeclareRecord declare_record;
 #define PARSER_LOG(fmt, ...)
 #endif
 
-//const char* vr_name(int vr)
-//{
-//	return vr_declare_manager.declare_at[vr]->symb->unique_name.c_str();
-//}
-
-extern vector<int> vr_use_cnt;
-extern vector<int> vr_consume_cnt;
 extern vector<int> vr_reference_cnt;
-
 extern bool in_func_define;
 
 Ast* new_ast_node(Token t);

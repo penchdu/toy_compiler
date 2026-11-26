@@ -1,0 +1,686 @@
+# clang18_changes.txt — 裁剪 clang18 的 pass 配置变更日志
+# 生成时间: 2026-11-06
+# 最后更新: 2026-11-21（6 寄存器限制已还原，见第十五节；文件由 6pr_changes.txt 重命名而来）
+# 配置文件: clang18_env.sh
+# 说明: 值=1 表示启用, 值=0 表示禁用
+
+================================================================
+当前寄存器配置 (2026-11-21, 已更新)
+================================================================
+
+【已废弃】下面 6 寄存器限制的配置已于 2026-11-21 完全还原（见第十五节）。
+  gcc 的 -ffixed 与 clang 的 getReservedRegs() 预留均已移除，
+  gcc6 与 clang18 现在都使用全部 14 个通用寄存器（EAX~R15D）。
+  "6pr" 这个名字已名不副实，现在仅指"裁剪优化 pass"，与寄存器数量无关。
+  环境变量前缀 six_pr_ 属于源码内的既有命名，保持不变。
+
+gcc6:   无 -ffixed 限制，实际就是完整 gcc -O2（与 gcc_O2 命令完全相同）
+clang18: 无 getReservedRegs 限制，仅通过 six_pr_* 环境变量关闭优化 pass
+可分配: {rax, rbx, rcx, rdx, rsi, rdi, r8~r15} = 14 个通用寄存器
+
+  ※ 历史记录（2026-11-06，已废弃）:
+  gcc (-ffixed): 固定 rbx, rcx, rsi, r11, r12, r13, r14, r15 (8个)
+    可分配: {rax, rdx, rdi, r8, r9, r10} = 6 个通用寄存器
+  clang (getReservedRegs): 预留 rax, rbx, rbp, r10, r11, r12, r13, r14, r15 (9个)
+    可分配: {rcx, rdx, rsi, rdi, r8, r9} = 6 个 caller-saved 通用寄存器
+    (GR32: 13成员 add EAX,ECX,EDX,EBX,ESI,EDI,R8D,R9D,R10D-R14D, 预留7个)
+  RAX 专用于函数返回值和 idiv/mul 隐式操作数，不参与普通计算
+
+================================================================
+当前启用 Pass (2026-11-06)
+================================================================
+
+【寄存器/拷贝优化】5个
+  RegisterCoalescer=1              寄存器合并（消除copy指令，合并liveness）
+  MachineCopyPropagation=1         机器码拷贝传播
+  PostRAMachineCopyPropagation=1   寄存器分配后机器拷贝传播
+  LiveRangeShrink=1                活跃区间收缩（直接影响寄存器压力）
+  OptimizePHIs=1                   PHI节点优化
+
+【死代码消除】3个
+  GlobalDCE=1                      全局死代码消除
+  ADCE=1                           激进死代码消除
+  BDCE=1                           位追踪死代码消除
+
+【窥孔/调度/清理】5个
+  PeepholeOptimizer=1              窥孔优化
+  PeepholeEPCallbacks=1            后端展开窥孔回调（SelectionDAG层面）
+  PreRAScheduler=1                 寄存器分配前指令调度
+  PostRAScheduler=1                寄存器分配后调度
+  MachineLateInstrsCleanup=1       后期机器指令清理
+
+【栈/帧优化】3个
+  StackSlotColoring=1              栈槽着色
+  X86CallFrameOptimization=1       调用栈帧优化
+  PostRewrite=1                    重写后优化
+
+【X86 特定】5个
+  X86OptimizeLEAs=1                LEA指令优化（影响add指令计数）
+  X86DomainReassignment=1          执行域重分配（int/SSE）
+  X86FixupSetCC=1                  setcc指令修正
+  X86AvoidStoreForwardingBlocks=1  避免store-to-load转发阻塞
+  X86FlagsCopyLowering=1           EFLAGS复制降低
+
+【循环】1个
+  LICM=1                           循环不变量外提
+
+【其他】1个
+  EarlyTailDuplicate=1             Pre-RA尾块复制
+
+----------------------------------------------------------------
+总计启用: 23 个 pass
+----------------------------------------------------------------
+
+================================================================
+已禁用的重要 pass (值为0)
+================================================================
+  代数化简: InstCombine=0, DAGCombine=0, Reassociate=0, InstSimplify=0
+  CSE:      GVN=0, EarlyCSE=0, SDAGCSE=0, MachineCSE=0
+  控制流:   SimplifyCFG=0, SCCP=0
+  循环:     LoopVectorize=0, IndVarSimplify=0, LoopRotate=0, 等全部关闭(LICM除外)
+  内联:     Inliner=0, AlwaysInliner=0
+  向量化:   SLPVectorizer=0, VectorCombine=0
+  内存:     SROA=0, MemCpyOpt=0
+  X86后端:  全部额外pass关闭
+  机器:     MachineCombiner=0, MachineSinking=0, BranchFolder=0
+
+######################################################################################
+
+=== clang18 修改记录 ===
+包含所有修改点，按文件组织。格式: 注释掉的用 [clang18] 标记，激活的用 [激活]。
+
+================================================================================
+一、X86RegisterInfo.td — 寄存器类裁剪为 6 个 caller-saved 寄存器（最终版）【已还原，见第十五节】
+================================================================================
+
+文件: llvm/lib/Target/X86/X86RegisterInfo.td
+
+策略: GR8/GR16/GR32/GR64 类保留全部原始寄存器并补入 R9 全宽子寄存器，
+      然后在 X86RegisterInfo.cpp::getReservedRegs() 中 reserved 掉多余寄存器。
+      这样:
+        - allocatable = RCX, RDX, RSI, RDI, R8, R9（6 个 caller-saved）
+        - RAX 被 reserved，专用于函数返回值和 idiv/mul 隐式操作数
+        - RCX/RDX/RSI/RDI 无需 REX 前缀（NOREX 友好）
+        - RCX/RDX 可用于 shift/cl/隐式操作数，RAX/RDX 供 idiv/mul/return
+
+[当前] GR8: 8 成员 (add AL, CL, DL, BL, SIL, DIL, R8B, R9B)
+          2 reserved (AL, BL) → 6 allocatable: CL, DL, SIL, DIL, R8B, R9B
+
+[当前] GR16: 8 成员 (add AX, CX, DX, BX, SI, DI, R8W, R9W)
+           2 reserved (AX, BX) → 6 allocatable: CX, DX, SI, DI, R8W, R9W
+
+[当前] GR32: 13 成员 (add EAX, ECX, EDX, EBX, ESI, EDI, R8D, R9D, R10D, R11D, R12D, R13D, R14D)
+            7 reserved (EAX, EBX, R10D~R14D) → 6 allocatable: ECX, EDX, ESI, EDI, R8D, R9D
+
+[当前] GR64: 15 成员 (add RAX, RCX, RDX, RBX, RSI, RDI, R8, R9, R10, R11, R12, R13, R14, RSP, RIP)
+            7 reserved (RAX, RBX, R10~R14) + RSP/RIP → 6 allocatable: RCX, RDX, RSI, RDI, R8, R9
+
+[当前] GR64PLTSafe: 13 成员 (add RAX, RCX, RDX, RBX, RDI, RSI, R8, R9, R10, R11, R12, R13, R14)
+                   7 reserved (RAX, RBX, R10~R14) → 6 allocatable: RCX, RDX, RSI, RDI, R8, R9
+
+[clang18] GR64_ArgRef: RCX, RDX（原: R10, R11）
+[clang18] GR32_ArgRef: ECX, EDX（原: R10D, R11D）
+[clang18] GR64_TC / GR64_TCW64: RAX, RDX, R8, RSP, RIP（原: RAX,RDX,R10-R15,RSP,RIP）
+[clang18] GR32_TC: EAX, EDX, ESP
+[clang18] NOREX 类: 裁剪为 pre-REX 子集（AL,CL,DL / AX,CX,DX / EAX,ECX,EDX / RAX,RCX,RDX）
+
+================================================================================
+二、X86ISelDAGToDAG.cpp — 禁用 LEA 指令（旧 deepseek 改动）
+================================================================================
+
+文件: llvm/lib/Target/X86/X86ISelDAGToDAG.cpp，第 3102 行
+
+[clang18] selectLEAAddr() 直接 return false
+     作用: ISel 层禁用 LEA，地址计算退化为 ADD/SHL/MOV
+     注意: 此修改只挡 ISel 层的 lea32addr 模式匹配，
+           挡不住 TwoAddressInstructionPass 把 ADD 转 LEA
+
+================================================================================
+二.1、X86InstrArithmetic.td + X86InstrCompiler.td — 禁用 LEA TwoAddress 转换（2026-10-28 新增）
+================================================================================
+
+[clang18] 问题: selectLEAAddr() return false 只挡 ISel 层，
+          但 TwoAddressInstructionPass 仍会利用 isConvertibleToThreeAddress=1
+          把 ADD/SUB 转成 LEA
+
+文件: llvm/lib/Target/X86/X86InstrArithmetic.td，第 1083-1090 行
+
+[clang18] defm ADD: ConvertibleToThreeAddress=0, ConvertibleToThreeAddressRR=0
+      原文: X86add_flag, add, 1, 1, 1
+[clang18] defm SUB: ConvertibleToThreeAddress=0
+      原文: X86sub_flag, sub, 0, 1, 0
+     作用: 阻止 ADD/SUB 的 TwoAddress 三地址化
+
+文件: llvm/lib/Target/X86/X86InstrCompiler.td，第 1462 行
+
+[clang18] OR→ADD 伪指令: isConvertibleToThreeAddress=0
+      原文: let isConvertibleToThreeAddress = 1, isPseudo = 1,
+     作用: 阻止 OR→ADD→LEA 路径的三地址化
+
+     综合效果: ISel + TwoAddress 双层禁用，彻底消除 LEA
+
+================================================================================
+二.5、X86RegisterInfo.cpp — reserved 寄存器（最终版，RAX 不参与普通计算）【已还原，见第十五节】
+================================================================================
+
+文件: llvm/lib/Target/X86/X86RegisterInfo.cpp
+
+getReservedRegs() 中裁剪段 reserved 9 个寄存器族（含所有子寄存器）:
+  RBX, RBP, RAX, R10, R11, R12, R13, R14, R15
+
+同时 checkAllSuperRegsMarked() 完整性断言例外列表调整为:
+  {X86::BL, X86::BPL, X86::SPL, X86::R9B, X86::R10B, X86::R11B, X86::R12B, X86::R13B, X86::R14B, X86::R15B}
+
+这样 GR32 中只有 ECX, EDX, ESI, EDI, R8D, R9D 可分配（6 个 caller-saved）。
+RCX/RDX/RSI/RDI 无需 REX 前缀，R9 是新补的 caller-saved 寄存器保持总数不变。
+RAX 被完整 reserved，不参与普通寄存器分配，仅用于:
+  1. 函数返回值 ABI 要求（硬编码返回 RAX）
+  2. idiv/mul 隐式操作数（硬编码使用 RAX/RDX）
+
+================================================================================
+三、TargetPassConfig.cpp — 后端 pass 开关声明（2026-10-24 重构，10-27 去重）
+================================================================================
+
+文件: llvm/lib/CodeGen/TargetPassConfig.cpp
+
+[clang18] six_pr_PassEnabled 函数唯一定义在 PassBuilderPipelines.cpp（全局函数），
+      本文件仅保留 extern 声明: extern bool six_pr_PassEnabled(const std::string &Name);
+
+      格式: // clang18 + if (six_pr_PassEnabled("XXX")) addPass(&XXXID)
+      环境变量 six_pr_XXX=0→关, =1→开, 未设或其它→报错退出
+      默认值见 gen_all_asm.sh（全部 =0）
+
+      2026-10-27 去重: 删除本文件中重复的 six_pr_PassEnabled 函数定义，
+      统一为 PassBuilderPipelines.cpp 中的单一全局函数。
+================================================================================
+
+--- 后期全局 pass（addMachinePasses）---
+[six_pr_PassEnabled] PostRAScheduler            — Post-RA 调度器
+[six_pr_PassEnabled] BlockPlacement             — 基本块放置排序
+[six_pr_PassEnabled] MachineOutliner            — 机器码抽取去重
+
+--- 指令选择后优化（addMachineSSAOptimization）---
+[six_pr_PassEnabled] EarlyMachineLICM           — 早期机器 LICM
+[six_pr_PassEnabled] MachineCSE                 — 机器指令公共子表达式消除
+[six_pr_PassEnabled] MachineSinking             — 指令下沉（往分支里沉）
+[six_pr_PassEnabled] PeepholeOptimizer          — 机器窥孔优化
+
+--- 寄存器分配相关（addOptimizedRegAlloc）---
+[six_pr_PassEnabled] DetectDeadLanes            — 检测无用寄存器 lane
+[six_pr_PassEnabled] InitUndef                  — 初始化 undef 值
+[six_pr_PassEnabled] ProcessImplicitDefs        — 处理隐式定义
+[six_pr_PassEnabled] RegisterCoalescer          — 寄存器合并（消除 copy 指令）
+[six_pr_PassEnabled] RenameIndependentSubregs   — 独立子寄存器重命名
+
+[six_pr_PassEnabled] PreRAScheduler             — 预寄存器分配指令调度
+[six_pr_PassEnabled] StackSlotColoring          — 栈槽着色
+[six_pr_PassEnabled] PostRewrite                — 伪指令展开
+[six_pr_PassEnabled] MachineCopyPropagation     — 机器 copy 传播（预 RA）
+
+[six_pr_PassEnabled] PreRAScheduler             — 预寄存器分配指令调度
+[six_pr_PassEnabled] MachineLICM               — 循环不变量外提（post-RA）
+[激活] GreedyRegAlloc                      — 贪婪寄存器分配（保留，核心！）
+
+--- 后 RA 优化（addMachineLateOptimization）---
+[six_pr_PassEnabled] MachineLateInstrsCleanup     — 后期指令清理
+[six_pr_PassEnabled] BranchFolder                 — 分支折叠（合并相同跳转目标）
+[six_pr_PassEnabled] TailDuplicate                — 尾复制（展开 if-then 分支末尾）
+[six_pr_PassEnabled] PostRAMachineCopyPropagation — post-RA copy 传播
+
+================================================================================
+四、BackendUtil.cpp — 仅注释（旧 deepseek 改动）
+================================================================================
+
+文件: clang/lib/CodeGen/BackendUtil.cpp
+
+[仅注释] 第 602 行 — 说明 -O1+ 时强制后端 CodeGenOptLevel::Less
+[仅注释] 第 993 行 — 说明 O1 保留中端管线，仅裁剪 pass
+
+================================================================================
+五、PassBuilderPipelines.cpp — 中端 pass 由 six_pr_PassEnabled 管理 + 唯一定义（2026-10-27 去重）
+================================================================================
+
+文件: llvm/lib/Passes/PassBuilderPipelines.cpp
+
+[clang18] six_pr_PassEnabled 函数的唯一定义处（去掉 static，设为全局函数），
+      供 TargetPassConfig.cpp 通过 extern 声明调用。
+
+      格式: // clang18 标记 + if (six_pr_PassEnabled("XXX")) MPM.addPass(XXXPass())
+      环境变量 six_pr_XXX=0→关, =1→开, 未设或其它→报错退出
+      默认值见 gen_all_asm.sh
+================================================================================
+
+[激活] InferFunctionAttrsPass       — 推断函数属性（只读等），不影响 IR 形状
+[激活] CoroEarlyPass                — 协程早期处理，非协程代码无效果
+[激活] EntryExitInstrumenterPass    — 函数出入桩代码（调试用），不影响 IR
+[激活] LowerExpectIntrinsicPass     — llvm.expect转分支权重元数据，不改变计算
+
+[six_pr_PassEnabled]  SimplifyCFGPass（多处）     — CFG 简化
+[six_pr_PassEnabled]  SROAPass（多处）            — 标量替换
+[six_pr_PassEnabled]  EarlyCSEPass（多处）        — 早期公共子表达式消除
+[six_pr_PassEnabled]  GVN / NewGVN（两处）        — 全局值编号（CSE，默认开启）
+[clang18]  CallSiteSplittingPass        — 调用点分裂（O3 only，已注释）
+[six_pr_PassEnabled]  OpenMPOptPass      — OpenMP 特定优化
+[six_pr_PassEnabled]  AttributorPass     — 属性推导与传播
+
+[激活] invokePipelineEarlySimplificationEPCallbacks — 扩展点钩子（给外部插件用）
+
+[six_pr_PassEnabled]  IPSCCPPass         — 过程间稀疏条件常量传播
+[six_pr_PassEnabled]  CalledValuePropagationPass — 间接调用目标传播
+[six_pr_PassEnabled]  GlobalOptPass（两次）     — 全局变量优化/常量折叠
+
+[激活] PromotePass                  — Mem2Reg：alloca→SSA虚拟寄存器（核心！）
+[six_pr_PassEnabled]  InstCombinePass（多处） — 指令合并/常量折叠
+
+[six_pr_PassEnabled]  AlwaysInlinerPass  — 内联 __attribute__((always_inline)) 函数
+[six_pr_PassEnabled]  Inliner（含 Module/Function） — 函数内联
+[six_pr_PassEnabled]  DeadArgumentEliminationPass — 死参数消除
+
+[激活] CoroCleanupPass              — 协程清理，非协程无效果
+
+[six_pr_PassEnabled]  GlobalDCEPass      — 删除未使用的全局变量/函数
+
+================================================================================
+buildO1FunctionSimplificationPipeline（函数级 O1）
+================================================================================
+
+[six_pr_PassEnabled]  LibCallsShrinkWrapPass — 库调用收缩
+[six_pr_PassEnabled]  ReassociatePass        — 重关联
+[six_pr_PassEnabled]  PeepholeEPCallbacks    — 窥孔扩展点
+
+--- 循环优化（LPM1）---
+[six_pr_PassEnabled]  LoopInstSimplifyPass — 循环体内指令代数化简
+[six_pr_PassEnabled]  LoopSimplifyCFGPass  — 循环体内 CFG 简化
+[six_pr_PassEnabled]  LICMPass（两次）     — 循环不变量外提
+[six_pr_PassEnabled]  LoopRotatePass       — 循环旋转
+[six_pr_PassEnabled]  SimpleLoopUnswitchPass — 循环解开关
+[six_pr_PassEnabled]  LoopFlattenPass      — 嵌套循环展平
+
+--- 循环优化（LPM2）---
+[six_pr_PassEnabled]  LoopIdiomRecognizePass — 循环模式识别
+[six_pr_PassEnabled]  IndVarSimplifyPass    — 归纳变量简化
+[six_pr_PassEnabled]  LoopDeletionPass      — 删除无副作用死循环
+[six_pr_PassEnabled]  LoopInterchangePass   — 交换内外层循环
+
+--- 循环后清理 ---
+[six_pr_PassEnabled]  MemCpyOptPass     — memcpy 优化
+[six_pr_PassEnabled]  SCCPPass          — 稀疏条件常量传播
+[six_pr_PassEnabled]  BDCEPass          — 基于位的死代码消除
+[six_pr_PassEnabled]  ADCEPass          — 激进死代码消除
+[six_pr_PassEnabled]  CoroElidePass     — 协程消除
+
+================================================================================
+六、最终有效管线（所有 pass 设为 0 后的残留）
+================================================================================
+
+--- 中端（IR 管）---
+1. InferFunctionAttrsPass        — 推断属性（无影响）
+2. CoroEarlyPass                 — 协程早期（无影响）
+3. EntryExitInstrumenterPass     — 调试桩（无影响）
+4. LowerExpectIntrinsicPass      — 元数据转换（无影响）
+5. PromotePass                   — Mem2Reg（核心！alloca→SSA，不改变计算逻辑）
+6. CoroCleanupPass               — 协程清理（无影响）
+
+--- 后端（CodeGen 管）---
+7.  ISel: SelectionDAG            — 指令选择（DAGCombine 已关闭）
+8.  GreedyRegAlloc                — 贪婪寄存器分配
+9.  硬件约束：14 个通用寄存器（6 寄存器限制已于 2026-11-21 还原，见第十五节）+ 禁用 LEA
+
+注: MachineCombiner (机器重关联) 现已由 six_pr_MachineCombiner=0 关闭，
+    不再出现在有效管线中。LiveRangeShrink 等由 six_pr_*=1 保持开启。
+
+================================================================================
+七、InlineSpiller.cpp — 禁用 spill folding（2026-10-21 新增）
+================================================================================
+
+文件: llvm/lib/CodeGen/InlineSpiller.cpp，第 965 行前
+
+[clang18] InlineSpiller::foldMemoryOperand() 开头加 early return false
+
+     作用: 禁用寄存器分配器的 spill fold 优化
+     默认行为: reload 时尝试把 load 融合进 ALU 指令
+               例: add eax, [rsp-128]  ← 一条指令完成 load+add
+     禁用后:   退化为基础 spill/reload
+               例: mov ecx, [rsp-128]; add eax, ecx  ← 两条指令
+     目的: 与 VSC 的 spill/reload 行为对齐，消除 clang 的前端带宽优势
+
+================================================================================
+八、SelectionDAGISel.cpp — 禁用 DAGCombiner（2026-10-27 新增）
+================================================================================
+
+文件: llvm/lib/CodeGen/SelectionDAG/SelectionDAGISel.cpp
+
+[clang18] 新增 six_pr_DAGCombineEnabled() 静态函数，
+      通过环境变量 six_pr_DAGCombine=0 关闭整个 DAGCombine 阶段。
+
+      修改点: CodeGenAndEmitDAG() 中的 4 处 CurDAG->Combine() 调用，
+      全部包裹在 if (six_pr_DAGCombineEnabled()) 守卫内。
+
+     4 处 Combine 调用位置:
+       1. 初始 DAG 构建后、类型合法化前: Combine(BeforeLegalizeTypes)
+       2. 类型合法化后: Combine(AfterLegalizeTypes)
+       3. 向量合法化后: Combine(AfterLegalizeVectorOps)
+       4. 指令选择后、调度前: Combine(AfterISel, BeforeScheduler)
+
+     作用: 彻底消除 SelectionDAG 阶段的:
+        - 常量折叠 / 常量传播
+        - 代数化简 (如 2n+3n+5n → 10n → imul)
+        - 冗余节点消除
+        - 目标无关的 DAGCombine 优化
+
+     环境变量: six_pr_DAGCombine (见文件头部)
+
+================================================================================
+九、PassBuilderPipelines.cpp — 新增漏网 pass (2026-10-27)
+================================================================================
+
+以下 pass 之前未加守卫，现已全部补上。
+
+--- Module 级 ---
+[six_pr_PassEnabled] Float2Int（Line 1534）
+     作用: 将浮点运算转换为整数运算（适合不带 FPU 的目标）
+
+[six_pr_PassEnabled] LowerConstantIntrinsics（Line 1536）
+     作用: 降低常量内置函数（如 llvm.is.constant）
+
+--- LTO 前简化管线 ---
+[six_pr_PassEnabled] LoopDistribute（Line 1574）
+     作用: 循环分布（将一个循环拆成多个独立循环）
+
+[six_pr_PassEnabled] LoopSink（Line 1587）
+     作用: 循环内指令下沉积存
+
+[six_pr_PassEnabled] InstSimplifyPass（Line 1591）
+     作用: 指令代数化简（轻量级 InstCombine 替代，未加守卫时可能做常量折叠）
+
+[six_pr_PassEnabled] DivRemPairs（Line 1597）
+     作用: 将 div+rem 对转换为单个 divmod 操作
+
+[six_pr_PassEnabled] TailCallElim（Line 1601）
+     作用: 尾递归消除
+
+--- 收尾 ---
+[six_pr_PassEnabled] ConstantMerge（Line 1637）
+     作用: 合并重复的常量子初始化（将相同常量重定位到同一地址）
+
+--- buildModuleOptimizationPipeline（Vector/simplify）---
+[six_pr_PassEnabled] LoopVectorize（Line 1300）
+     作用: 循环向量化
+
+[six_pr_PassEnabled] LoopLoadElim（Line 1333）
+     作用: 循环加载消除
+
+[six_pr_PassEnabled] SLPVectorizer（Line 1399）
+     作用: SLP（超字级并行）向量化
+
+[six_pr_PassEnabled] VectorCombine（Line 1406）
+     作用: 向量指令合并优化
+
+================================================================================
+十、TargetPassConfig.cpp — 新增漏网后端 pass (2026-10-27)
+================================================================================
+
+--- addMachinePasses / 后期 ---
+[six_pr_PassEnabled] PostRAMachineSinking（Line 1161）
+     作用: Post-RA 机器指令下沉
+
+[six_pr_PassEnabled] ShrinkWrap（Line 1164）
+     作用: 栈帧收缩（将 push/pop 移到需要栈的分支内，减少不必要栈操作）
+
+--- 后 RA 优化 ---
+[six_pr_PassEnabled] ImplicitNullChecks（Line 1184）
+     作用: 隐式空指针检查（利用 signal handler 优化空指针判空分支）
+
+================================================================================
+十一、X86TargetMachine.cpp — X86 特有 pass 守卫 (2026-10-27 新增)
+================================================================================
+
+文件: llvm/lib/Target/X86/X86TargetMachine.cpp
+
+[clang18] extern bool six_pr_PassEnabled(const std::string &Name);（Line 52）
+
+--- addPreEmitPass2 ---
+[six_pr_PassEnabled] X86ExecutionDomainFix（Line 598）
+     作用: 修复执行域（SSE/AVX 域切换最小化）
+
+[six_pr_PassEnabled] BreakFalseDeps（Line 601）
+     作用: 打破假依赖（xor 清空寄存器避免部分寄存器写导致的假依赖）
+
+--- addPreEmitPass ---
+[six_pr_PassEnabled] X86FixupBWInsts（Line 611）
+     作用: 修复字节/字指令（将 8/16-bit 指令提升到 32-bit）
+
+[six_pr_PassEnabled] X86PadShortFunctions（Line 614）
+     作用: 填充过短的函数（避免 tiny function 的跳转目标对齐问题）
+
+[six_pr_PassEnabled] X86FixupLEAs（Line 617）
+     作用: 修复 LEA 指令（将某些 LEA 转换为更快的指令序列）
+
+[six_pr_PassEnabled] X86FixupInstTuning（Line 620）
+     作用: 指令微调（调整某些指令以获得更好的执行效果）
+
+--- X86PassConfig::addMachineSSAOptimization ---
+[six_pr_PassEnabled] X86DiscriminateMemOps（Line 626）
+     作用: 内存操作区分（标记内存操作以便调度器区分）
+
+--- X86PassConfig::addPreRegAlloc ---
+[six_pr_PassEnabled] X86SpeculativeExecutionSideEffectSuppression（Line 646）
+     作用: 投机执行副作用抑制（防止 speculative execution 泄露信息）
+
+================================================================================
+十二、SelectionDAG.cpp — 禁用 SDAG 内置 CSE (2026-10-27 新增)
+================================================================================
+
+文件: llvm/lib/CodeGen/SelectionDAG/SelectionDAG.cpp
+
+[clang18] getNode() 中的 FoldingSet CSE 增加守卫。
+     区别于 DAGCombine（被动优化），这是 SelectionDAG 的 getNode() 在构建
+     新 SDNode 时主动查哈希表，将相同 (opcode, type, operands) 的节点去重。
+
+     修改点: 3 处 getNode() 的 CSE 分支:
+       - 第 6533 行附近: 1 操作数节点（如 CopyFromReg）
+       - 第 7698 行附近: 2 操作数节点（如 ADD, SUB, MUL, MOV）
+       - 第 7896 行附近: 3 操作数节点
+
+     原条件:  if (VT != MVT::Glue)
+     改为:    if (VT != MVT::Glue && six_pr_PassEnabled("SDAGCSE"))
+
+     作用: 关闭后，重复的加法/乘法等节点不再被合并，
+           两个相同的 n+1 会生成两条 ADD 指令而非共享同一条。
+
+     环境变量: six_pr_SDAGCSE（第 86 行 extern 声明）
+
+================================================================================
+十三、脚本改动 (2026-10-27)
+================================================================================
+
+--- six_pr_env.sh 新建 ---
+文件: time_compare/six_pr_env.sh
+     所有 six_pr_* 环境变量的唯一定义点。
+     asm_compare.sh 和 gen_all_asm.sh 均 source 此文件。
+     加新 pass 只需修改这一个文件。
+
+--- asm_compare.sh ---
+     - 删除 SIX_PR_ENV 字符串（~70 行）
+     - 改为 . "${SCRIPT_DIR}/six_pr_env.sh"
+     - 去掉所有 env ${SIX_PR_ENV} 前缀
+
+--- gen_all_asm.sh ---
+     - 删除内联 six_pr_* 环境变量（~70 行）
+     - 改为 . "${SCRIPT_DIR}/six_pr_env.sh" + 4 个覆盖
+     - 覆盖: SimplifyCFG=1, LoopRotate=1, LoopSimplifyCFG=1, CoroElide=0
+
+--- count_asm.sh → count_asm.py 重写 (2026-10-27) ---
+     - 废弃 shell/awk 版: 原版漏统计 cmp/test/setcc/jcc/jmp，且无法区分循环体
+     - 新建 Python 版: 精确分类 14 种指令，自动检测循环范围并分离统计
+     - clang 循环检测: 解析回头跳指令 (jne .LBB0_2)，label→行号映射
+     - VSC 循环检测: 按 .L_b*_while2_cond ~ .L_b*_while2_body_tail 标签区间
+     - 输出 9 列: add sub mul div mov ld st br total
+     - br = cmp + test + setcc + jcc + jmp + call (所有控制流/比较类)
+     - --detail 输出 14 列明细
+     - gen_all_asm.sh 的 awk pipeline 同步更新
+
+--- diff_all.sh ---
+     - 增量同步: 仅当源比目标新时才 cp
+     - 打印完整源路径和目标路径
+
+--- sync_diff.sh 新建 ---
+     - 遍历 clang_diff 目录，源比目标新则 cp
+
+================================================================================
+十四、新增漏网机器级 Pass 守卫 (2026-11-03)
+================================================================================
+
+背景: 排查 7var1_2.c 中 vsc 出现额外 spill/reload 而 clang 没有的原因时，
+      发现除了 IR 级 Reassociate pass 外，后端还有多个机器级 pass 未被
+      six_pr_* 守卫，可能影响寄存器压力和指令计数。
+
+文件: llvm/lib/Target/X86/X86TargetMachine.cpp
+
+--- addILPOpts ---
+[six_pr_PassEnabled] EarlyIfConverter
+     作用: 早 if 转换 (if-conversion)，把简单 if-else 转成无分支的 cmov 序列
+     默认: six_pr_EarlyIfConverter=0 (关闭，与 vsc 走分支路径对齐)
+
+[six_pr_PassEnabled] MachineCombiner
+     作用: 机器指令重关联 (reassociation)，将 (A op B) op C 重写为 A op (B op C)
+           是 clang 对 7var1_2 无 spill 的核心原因 — 降低表达式树寄存器压力峰值
+     默认: six_pr_MachineCombiner=0 (关闭)
+
+[six_pr_PassEnabled] X86CmovConverter
+     作用: cmov 转换，将 select 伪指令展开为真实 x86 cmov 指令
+     默认: six_pr_X86CmovConverter=0 (关闭)
+
+--- addPreRegAlloc ---
+[six_pr_PassEnabled] LiveRangeShrink
+     作用: 收缩虚拟寄存器活跃区间，直接降低寄存器压力，影响 spill 决策
+     默认: six_pr_LiveRangeShrink=1 (开启)
+
+[six_pr_PassEnabled] X86FixupSetCC
+     作用: 修正 setcc 指令 (如 setcc + zext 合并)，改变指令数
+     默认: six_pr_X86FixupSetCC=1 (开启)
+
+[six_pr_PassEnabled] X86OptimizeLEAs
+     作用: 优化 LEA 指令，可能合并/拆分地址计算，改变 add 指令计数
+     默认: six_pr_X86OptimizeLEAs=1 (开启)
+
+[six_pr_PassEnabled] X86CallFrameOptimization
+     作用: 调用栈帧优化 (push 序列合并)
+     默认: six_pr_X86CallFrameOptimization=1 (开启)
+
+[six_pr_PassEnabled] X86AvoidStoreForwardingBlocks
+     作用: 避免 store-to-load 转发阻塞，可能插入/重排指令
+     默认: six_pr_X86AvoidStoreForwardingBlocks=1 (开启)
+
+[six_pr_PassEnabled] X86FlagsCopyLowering
+     作用: 降低 EFLAGS 复制，可能改变指令数
+     默认: six_pr_X86FlagsCopyLowering=1 (开启)
+
+--- addMachineSSAOptimization ---
+[six_pr_PassEnabled] X86DomainReassignment
+     作用: 执行域重分配 (int↔SSE)，可能改变指令形态
+     默认: six_pr_X86DomainReassignment=1 (开启)
+
+文件: llvm/lib/CodeGen/TargetPassConfig.cpp
+
+--- addMachineSSAOptimization ---
+[six_pr_PassEnabled] EarlyTailDuplicate
+     作用: Pre-RA 尾块复制，可能增加/减少指令
+     默认: six_pr_EarlyTailDuplicate=1 (开启)
+
+[six_pr_PassEnabled] OptimizePHIs
+     作用: PHI 节点优化，可合并值，间接影响寄存器压力
+     默认: six_pr_OptimizePHIs=1 (开启)
+
+--- six_pr_env.sh ---
+     新增 12 个环境变量:
+       six_pr_EarlyIfConverter=0          (关闭)
+       six_pr_MachineCombiner=0           (关闭)
+       six_pr_X86CmovConverter=0          (关闭)
+       six_pr_LiveRangeShrink=1           (开启)
+       six_pr_X86FixupSetCC=1             (开启)
+       six_pr_X86OptimizeLEAs=1           (开启)
+       six_pr_X86CallFrameOptimization=1  (开启)
+       six_pr_X86AvoidStoreForwardingBlocks=1 (开启)
+       six_pr_X86FlagsCopyLowering=1      (开启)
+       six_pr_X86DomainReassignment=1     (开启)
+       six_pr_EarlyTailDuplicate=1        (开启)
+       six_pr_OptimizePHIs=1              (开启)
+
+######################################################################################
+
+================================================================================
+十五、VSC 全量 PR 支持 + clang 寄存器裁剪还原 (2026-11-21 新增)
+================================================================================
+
+背景: 将 VSC 从 6 个 caller-saved 寄存器扩展到全量 x86-64 通用寄存器（可分配
+      14 个，排除 RSP/RIP），并自动检测 callee-saved 寄存器使用、生成对应的
+      push/pop 保存恢复序列。同时把 clang 的寄存器裁剪还原为原生全量寄存器，
+      使 clang 与 gcc 一样按 16 个通用寄存器设计。
+
+--------------------------------------------------------------------------------
+A. clang 还原 (clang-20.1.8)
+--------------------------------------------------------------------------------
+
+文件: llvm/lib/Target/X86/X86RegisterInfo.td
+
+[还原] GR8/GR16/GR32/GR64/GR64PLTSafe/GR64_ArgRef/GR32_ArgRef/GR32_TC/
+       GR64_TC/GR64_TCW64/GR8_NOREX/GR16_NOREX/GR32_NOREX/GR64_NOREX
+       全部成员表 + AltOrders 还原为原生全量成员，移除所有 [clang18] 裁剪注释。
+       与 base 提交 51513c8 零语义差异（仅末尾换行曾缺失，已补回）。
+
+文件: llvm/lib/Target/X86/X86RegisterInfo.cpp
+
+[还原] getReservedRegs() 末尾的旧寄存器保留循环已移除
+       （原裁剪版: RBX/RBP/RAX/R10~R15 全部 reserved，仅剩 6 个 caller-saved 可分配）。
+       checkAllSuperRegsMarked() 断言列表恢复原生
+       {SIL,DIL,BPL,SPL,SIH,DIH,BPH,SPH}。
+       与 base 提交 51513c8 零差异（仅多余空行已删除）。
+
+     结果: clang 恢复为原生全量 16 个通用寄存器分配（RAX/RBX/RBP/R12~R15 不再被
+           无脑 reserved，callee-saved 由正常 ABI 逻辑处理 push/pop）。
+
+--------------------------------------------------------------------------------
+B. VSC 全量 PR (vsc/)
+--------------------------------------------------------------------------------
+
+文件: vsc/x64_back_end.h
+
+[新增] X64PhysicReg 枚举扩展为 14 个通用寄存器:
+       EAX, ECX, EDX, EBX, ESI, EDI, R8D, R9D, R10D, R11D, R12D, R13D, R14D, R15D
+       （原裁剪版仅 6 个 caller-saved: EAX/ECX/EDX/ESI/EDI/R8D）
+[新增] 声明: is_callee_saved_pr(int pr)
+             need_prologue_save_pr(const vector<X64mc>&, int pr)
+             pr_name_64(int pr)
+
+文件: vsc/x64_ra_O0.cpp
+
+[新增] is_callee_saved_pr_raw() / is_callee_saved_pr():
+       EBX, R12D, R13D, R14D, R15D 为 callee-saved（x86-64 SysV ABI）。
+[新增] need_prologue_save_pr(mcs, pr):
+       遍历函数入口基本块机器指令，仅当 callee-saved 寄存器被实际使用
+       （排除 MC_ra/MC_victim 标记）才返回 true，避免无脑 push/pop。
+[新增] pr_name_64(int pr): 返回 64 位寄存器名（rbx/r12~r15），
+       供 push/pop 使用，解决 32 位名导致的 operand size mismatch。
+[新增] collect_saved_pr(): 一次性收集函数实际用到的 callee-saved 寄存器。
+[修改] prologue: 自动生成实际用到的 callee-saved 寄存器的 push 序列。
+[修改] epilogue: 自动生成逆序 pop 序列。
+[补全] 14 个寄存器的 32 位名 / 8 位名 / 64 位名映射。
+
+文件: vsc/frontend.h
+
+[修改] VrDeclareRecord.offset 初始化为 5 * 16，prologue 一次性固定预留
+       5 个 callee-saved 寄存器的栈保留区（允许浪费少量栈内存），
+       不再运行时动态计算用了几个 callee-saved。
+[删除] Scope::callee_saved_conserve_off 字段（不再需要动态偏移）。
+
+--------------------------------------------------------------------------------
+C. 验证结果
+--------------------------------------------------------------------------------
+
+单用例 case26_pressure_fourteen_live_values: a0/a1/gcc 结果对齐为 1733。
+
+已知问题（待修）: 全量 PR 下 O1 的 MC_DIV 隐式占用 eax/edx（mov eax,pr1 / cdq /
+idiv / mov pr_dst,eax）未被寄存器分配器感知，eax/edx 被当作普通可分配寄存器，
+可能把里面活着的变量冲掉，导致 idiv 除零 FPE。
+修复方向: 在 x64_ra_O1.cpp 的 case MC_DIV 前，先 spill 掉 eax/edx 里活着的 VR。

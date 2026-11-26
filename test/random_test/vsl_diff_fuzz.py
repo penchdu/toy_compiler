@@ -672,6 +672,10 @@ def main() -> int:
     else:
         source_vsc = resolve_path(str(tool_cfg["vsc"]), config_dir)
 
+    # VSC 的 O1 schedule 阶段会用相对路径读取 score_config.txt，
+    # 需要在每个临时工作目录中放置一份，否则 vsc 会因找不到配置而退出。
+    score_config = source_vsc.parent.parent / "score_config.txt"
+
     # 将 VSC 复制到 Python 脚本所在目录
     vsc = script_dir / "vsc"
 
@@ -679,6 +683,12 @@ def main() -> int:
         if not source_vsc.is_file():
             print(
                 f"ERROR: Original VSC executable not found: {source_vsc}",
+                file=sys.stderr,
+            )
+            return 2
+        if not score_config.is_file():
+            print(
+                f"ERROR: score_config.txt not found next to VSC: {score_config}",
                 file=sys.stderr,
             )
             return 2
@@ -840,6 +850,7 @@ def main() -> int:
                         category = "bad_output"
                         detail = "Could not parse `Result: <integer>` from host output."
                     else:
+                        shutil.copy2(score_config, temp_path / "score_config.txt")
                         vsc_run = run_cmd([str(vsc), "case.c"], temp_path, timeout)
                         logs["vsc_compile.log"] = f"$ {vsc} case.c\nexit={vsc_run.returncode}\nSTDOUT:\n{vsc_run.stdout}\nSTDERR:\n{vsc_run.stderr}"
                         if vsc_run.returncode != 0 or not (temp_path / "a1.s").exists():

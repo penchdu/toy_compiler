@@ -1,0 +1,89 @@
+=== clang18 汇编验证检查清单 ===
+
+1. 【PR 数量】clang/gcc 汇编实际使用全部 14 个通用寄存器（6 寄存器限制已还原）
+   - 目标: 循环体内可出现 EAX~R15D 全部通用寄存器（含 R8D-R15D）
+   - 不再有 6 个寄存器的限制（getReservedRegs / -ffixed 已于 2026-11-21 还原，见 clang18_changes.txt 第十五节）
+   - 检查方法: grep -oP 'r\d+d|e[a-d]x|e[sd]i|e[bp]' xxx.s | sort -u | wc -l
+
+2. 【无额外优化】不应有常量折叠、公共子表达式消除
+   - 不应出现 .LBB 之外的常量预计算
+   - 源码中的 imul 数量应与汇编中的 imul 数量严格对应
+   - 不应有 CSE 导致的乘法复用（同一条 imul 结果被多次使用可能由多次出现引起，需逐个对照）
+   - 循环次数由函数入参决定，不应被常量折叠成常数次循环
+
+3. 【对比基准】VSC vs clang 汇编对比维度
+   - imul 指令数
+   - 总指令数
+   - spill/load 数量（mov [rsp+...] 类）
+   - 物理寄存器种类数
+   
+   
+4. - llvm o1 不应该gcc o0更慢  否则失去意义
+	vsc没有任何优化, 裁剪llvm o1的目的就是为了尽量优化程度一致
+	
+5. - 所有脚本 不允许出现吞错误日志的行为, 所有错误都必须打印出错误日志,然后立即退出  
+6.  AI不准用powershell, 因为powershell不会自动关闭,占用内存 ,导致卡死,  可以使用wsl终端
+
+================================================================
+修改 clang 源码的标准流程
+================================================================
+
+目录说明:
+  - 工作区源码:  vsc_test/clang-20.1.8/         ← 在这里改
+  - 编译目录:    $HOME/clang-20.1.8/           ← sync_diff.sh 同步的目标
+  - diff 镜像:   vsc_test/clang_change/clang_diff/  ← diff_all.sh 生成的快照
+
+步骤:
+  1. 直接在 vsc_test/clang-20.1.8/ 下修改源码文件
+  2. cd ~/workspace/vsc/vsc_test/clang_change && bash diff_all.sh
+     - 用 git diff 找出所有改动文件，复制到 clang_diff/
+     - 保留改动快照，方便回看
+  3. bash sync_diff.sh
+     - 把 clang_diff/ 里的改动文件同步到 $HOME/clang-20.1.8/
+     - 编译目录从此处构建
+  4. 到 $HOME/clang-20.1.8/build/ 下 ninja 重编 clang
+  5. 验证：重跑汇编对比脚本看效果
+
+注意:
+  - 不要直接在 $HOME/clang-20.1.8/ 下改（会被 sync 覆盖）
+  - 改完一定跑 diff_all.sh 同步到 clang_diff/，否则镜像过期
+
+
+================================================================
+踩坑记录（不要再犯）
+================================================================
+
+【坑1】改源码改错地方
+  现象: 直接在 clang_change/clang_diff/ 下改了，没改实际源码树
+  正确: 改 vsc_test/clang-20.1.8/ 下的文件，clang_diff/ 只是 diff_all.sh 生成的快照
+  教训: 改之前先确认路径是 clang-20.1.8/ 不是 clang_change/clang_diff/
+
+【坑2】没看已有的 clang18_changes.txt 就动手
+  现象: 分析 SDAGCSE 时不知道第十二节已经记录了 3 处 getNode 守卫，
+        差点重复改动，还误以为没人管这个
+  正确: 改任何 pass 之前先 grep clang18_changes.txt 看是否已有守卫和记录
+  教训: "让我看 clang_change 下的 txt" 不是客气话，是必须先做的事
+
+【坑3】误判 clang 的指令复用为"碰巧"
+  现象: 7var4 中 clang 的 idiv 比源码少 1 个，以为是寄存器调度碰巧复用
+  实际: SelectionDAG::getNode 的 CSEMap 把两个 sdiv v5,v0 合并成一个节点
+        这是基础设施级 CSE，不是调度也不是某个 pass
+  教训: 看到指令数对不上源码，先想 SelectionDAG CSE，别往调度上赖
+
+【坑4】SDAGCSE 守卫覆盖不全
+  现象: 原来只在 3 处 getNode 重载加了守卫，但 FindNodeOrInsertPos
+        还有几十个其他调用者（getConstant 等）没被覆盖
+  正确: 在 FindNodeOrInsertPos 两个重载入口加守卫，一处全覆盖
+  教训: 守卫加在被调用的公共入口，比在每个调用点加更可靠
+
+【坑5】FindNodeOrInsertPos 返回 nullptr 但 InsertPos 是 nullptr 会崩溃
+  现象: 在 FindNodeOrInsertPos 守卫分支直接 return nullptr，
+        导致 clang 在 getRegister/LowerReturn 时 InsertNode 崩溃
+  原因: FoldingSetBase::FindNodeOrInsertPos 找到已有节点时返回节点，
+        但 InsertPos 被设为 nullptr（见 FoldingSet.cpp:284）
+        守卫返回 nullptr 后，InsertNode(N, nullptr) 解引用 nullptr 崩溃
+  正确: 两处配合
+    1. SelectionDAG::FindNodeOrInsertPos 守卫: 调 CSEMap.FindNodeOrInsertPos
+       填充 InsertPos 后 return nullptr
+    2. FoldingSetBase::InsertNode: 开头加 if (!InsertPos) 自动计算桶位置
+  教训: FoldingSet 的 InsertPos 输出参数在命中时是 nullptr，必须让 InsertNode 容忍

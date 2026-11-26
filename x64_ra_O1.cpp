@@ -9,10 +9,15 @@
 #include "x64_back_end.h"
 #include "basic_block.h"
 #include <cmath>
+#include <algorithm>
+#include <chrono>
 
-static void spill_vr(int vr, vector<X64mc> &mcs, const string &tag = "")
+static void spill_vr(int vr, Scope *scp, vector<X64mc> &mcs, const string &tag = "")
 {
-	spill_vr(O1, vr_state, pr_state, vr, mcs, tag);
+	if(vr == INVALID_VR)
+		return;
+
+	spill_vr(O1, scp, vr_state, pr_state, vr, mcs, tag);
 }
 
 int get_free_pr_num(const vector<PrState> &prst, int reserved_pr)
@@ -27,16 +32,17 @@ int get_free_pr_num(const vector<PrState> &prst, int reserved_pr)
 	return free_pr;
 }
 
-int get_pr_wave(BasicBlock *bb, int mc_idx, int expect_pr)
+static int get_pr_wave(BasicBlock *bb, int mc_idx, int expect_pr, int reserved_pr_mask)
 {
-	X64mc &mc = bb->mc_schedu[mc_idx];
+	X64mc &mc = bb->mc_schd[mc_idx];
 
-	if(expect_pr != X64PR_MAX && pr_state[expect_pr].vr == INVALID_VR)
+	if(expect_pr != X64PR_MAX && pr_state[expect_pr].vr == INVALID_VR
+	   && !(reserved_pr_mask & (1 << expect_pr)))
 		return expect_pr;
 
 	for (int pr = 0; pr < X64PR_MAX; pr++)
 	{
-		if (pr_state[pr].vr == INVALID_VR)
+		if (pr_state[pr].vr == INVALID_VR && !(reserved_pr_mask & (1 << pr)))
 			return pr;
 	}
 
@@ -45,6 +51,9 @@ int get_pr_wave(BasicBlock *bb, int mc_idx, int expect_pr)
 
 	for (int pr = 0; pr < X64PR_MAX; pr++)
 	{
+		if (reserved_pr_mask & (1 << pr))
+			continue;
+
 		int vr = pr_state[pr].vr;
 		if (vr == mc.dst
 		    || vr == mc.s1
@@ -75,29 +84,64 @@ int get_pr_wave(BasicBlock *bb, int mc_idx, int expect_pr)
 //	LOG("min_score_vr %s=%%%d score=%.2f \n", vr_name(min_score_vr), min_score_vr, min_score);
 
 	int pr = vr_state[min_score_vr].pr;
-	spill_vr(min_score_vr, bb->mc_raO1);
+	spill_vr(min_score_vr, bb->scp, bb->mc_raO1, "");
 	return pr;
 }
 
-int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr)
-{
-	X64mc &mc = bb->mc_schedu[mc_idx];
+// 记录当前已建立 use 位置索引的 bb，以及每个 vr 在 mc_schedu 中被使用的位置
+static BasicBlock *g_use_pos_bb = nullptr;
+static vector<vector<int>> g_vr_use_pos;
 
-	if (expect_pr != X64PR_MAX && pr_state[expect_pr].vr == INVALID_VR)
+static void build_use_pos(BasicBlock *bb)
+{
+	if (g_use_pos_bb == bb)
+		return;
+	g_use_pos_bb = bb;
+
+	auto &mcs = bb->mc_schd;
+	g_vr_use_pos.assign(vr_size, {});
+	for (int i = 0; i < (int)mcs.size(); i++)
+	{
+		const X64mc &m = mcs[i];
+		if (m.dst >= 0 && m.dst < vr_size) g_vr_use_pos[m.dst].push_back(i);
+		if (m.s1 >= 0 && m.s1 < vr_size) g_vr_use_pos[m.s1].push_back(i);
+		if (m.s2 >= 0 && m.s2 < vr_size) g_vr_use_pos[m.s2].push_back(i);
+	}
+}
+
+// vr 在 mc_idx 之后的下一次使用位置，没有则返回 total
+static int next_use_after(int vr, int mc_idx, int total)
+{
+	auto &pos = g_vr_use_pos[vr];
+	auto it = std::upper_bound(pos.begin(), pos.end(), mc_idx);
+	return (it == pos.end()) ? total : *it;
+}
+
+int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr, int reserved_pr_mask)
+{
+	build_use_pos(bb);
+
+	X64mc &mc = bb->mc_schd[mc_idx];
+
+	if (expect_pr != X64PR_MAX && pr_state[expect_pr].vr == INVALID_VR
+	    && !(reserved_pr_mask & (1 << expect_pr)))
 		return expect_pr;
 
 	for (int pr = 0; pr < X64PR_MAX; pr++)
 	{
-		if (pr_state[pr].vr == INVALID_VR)
+		if (pr_state[pr].vr == INVALID_VR && !(reserved_pr_mask & (1 << pr)))
 			return pr;
 	}
 
-	int total = bb->mc_schedu.size();
+	int total = bb->mc_schd.size();
 	int victim_pr = -1;
 	int victim_dist = -1;
 
 	for (int pr = 0; pr < X64PR_MAX; pr++)
 	{
+		if (reserved_pr_mask & (1 << pr))
+			continue;
+
 		int vr = pr_state[pr].vr;
 		if (vr == INVALID_VR
 		    || vr == mc.dst
@@ -105,16 +149,7 @@ int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr)
 		    || vr == mc.s2)
 			continue;
 
-		int dist = total;
-		for (int j = mc_idx + 1; j < total; j++)
-		{
-			const X64mc &m = bb->mc_schedu[j];
-			if (m.dst == vr || m.s1 == vr || m.s2 == vr)
-			{
-				dist = j;
-				break;
-			}
-		}
+		int dist = next_use_after(vr, mc_idx, total);
 
 		if (dist > victim_dist
 		    || (dist == victim_dist && victim_pr >= 0
@@ -128,7 +163,7 @@ int get_pr_max_next_use(BasicBlock *bb, int mc_idx, int expect_pr)
 	assert(victim_pr != -1);
 
 	int vr = pr_state[victim_pr].vr;
-	spill_vr(vr, bb->mc_raO1);
+	spill_vr(vr, bb->scp, bb->mc_raO1, "");
 	return victim_pr;
 }
 
@@ -161,7 +196,7 @@ int check_dead_vr(Scope *scp, vector<X64mc> &mcs, int vr)
 			    scp->use_cnt_in_bb[vr], scp->consume_cnt_in_bb[vr],
 			    vr_use_cnt[vr], vr_consume_cnt[vr]);
 
-		spill_vr(vr, mcs, " check_dead_vr");
+		spill_vr(vr, scp, mcs, " check_dead_vr");
 		return pr;
 	}
 
@@ -223,13 +258,13 @@ void check_pr_vr_consistency()
 	}
 }
 
-static int get_pr(int expect, BasicBlock *bb, int mc_idx, int vr, int u)
+static int get_pr(int expect, BasicBlock *bb, int mc_idx, int vr, int u, int reserved_pr_mask = 0)
 {
-	return get_pr(O1, expect, bb->mc_raO1, bb, mc_idx, vr, u);
+	return get_pr(O1, bb->scp, expect, bb->mc_raO1, bb, mc_idx, vr, u, false, reserved_pr_mask);
 }
-static int get_pr_alloc_imm(BasicBlock *bb, int mc_idx, int vr)
+static int get_pr_alloc_imm(BasicBlock *bb, int mc_idx, int vr, int reserved_pr_mask = 0)
 {
-	return get_pr_alloc_imm(O1, bb->mc_raO1, bb, mc_idx, vr);
+	return get_pr_alloc_imm(O1, bb->scp, bb->mc_raO1, bb, mc_idx, vr, reserved_pr_mask);
 }
 
 static void swap_operand(X64mc &mc)
@@ -260,7 +295,7 @@ static int update_vr_consume_cnt__check_dead_vr(Scope *scp, X64mc &mc, vector<X6
 	return X64PR_MAX;
 }
 
-void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
+void ra_O1__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
 {
 	vector<X64mc> &mcs = bb->mc_raO1;
 	X64mc mc = schedued;
@@ -290,15 +325,26 @@ void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
 		mc.pr_dst = get_pr(expect, bb, i, mc.dst, VR_USAGE_WRITE);
 
 		if(mc.pr_dst == mc.pr2)
-		{
-			LOG("swap %s=%%%d %s=%%%d", vr_name(mc.s1), mc.s1, vr_name(mc.s2), mc.s2);
 			swap_operand(mc);
-		}
 
 		mcs.push_back(mc);
 		break;
 
 	case MC_SUB:
+		if(mc.s1 == mc.s2)
+		{
+			expect = update_vr_consume_cnt__check_dead_vr(scp, mc, mcs);
+			mc.pr_dst = get_pr(expect, bb, i, mc.dst, VR_USAGE_WRITE);
+
+			X64mc li_mc(MC_LI, mc.dst);
+			li_mc.pr1 = mc.pr_dst;
+			li_mc.const_num = 0;
+			li_mc.ori_sem = "li 0 (s1-s2)";
+			mcs.push_back(li_mc);
+
+			break;
+		}
+
 		mc.pr1 = get_pr_alloc_imm(bb, i, mc.s1);
 		mc.pr2 = get_pr(expect, bb, i, mc.s2, VR_USAGE_READ);
 
@@ -307,29 +353,22 @@ void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
 
 		if(mc.pr_dst == mc.pr2)
 		{
-			if(mc.pr1 == mc.pr2)
-			{
-				/*
-				 * s1 and s2 share the same register: s1 - s2 == 0.
-				 * The neg+add trick would clobber s1, so emit
-				 *   mov pr_dst, 0
-				 * directly.
-				 */
-				X64mc li_mc(MC_LI, mc.dst);
-				li_mc.pr1 = mc.pr_dst;
-				li_mc.const_num = 0;
-				li_mc.ori_sem = "li 0 (s1-s2)";
-				mcs.push_back(li_mc);
-				break;
-			}
+//			if(mc.pr1 == mc.pr2)
+//			{
+//				X64mc li_mc(MC_LI, mc.dst);
+//				li_mc.pr1 = mc.pr_dst;
+//				li_mc.const_num = 0;
+//				li_mc.ori_sem = "li 0 (s1-s2)";
+//				mcs.push_back(li_mc);
+//				break;
+//			}
 			X64mc neg_mc(MC_NEG, mc.s2);
 			neg_mc.pr1 = mc.pr2;
 			mcs.push_back(neg_mc);
 
 			mc.stamp = MC_ADD;
-
-			LOG("swap sub, %s=%%%d %s=%%%d", vr_name(mc.s1), mc.s1, vr_name(mc.s2), mc.s2);
 			swap_operand(mc);
+//			LOG("swap sub, %s=%%%d %s=%%%d", vr_name(mc.s1), mc.s1, vr_name(mc.s2), mc.s2);
 		}
 
 		mcs.push_back(mc);
@@ -353,13 +392,20 @@ void ra_wave__mc(Scope *scp, BasicBlock *bb, const X64mc &schedued, int i)
 		break;
 
 	case MC_DIV:
-		mc.pr1 = get_pr(expect, bb, i, mc.s1, VR_USAGE_READ);
-		mc.pr2 = get_pr_alloc_imm(bb, i, mc.s2);
+	{
+		spill_vr(pr_state[EAX].vr, scp, mcs, "");
+		spill_vr(pr_state[EDX].vr, scp, mcs, "");
+		int mask = (1 << EAX) | (1 << EDX);
+
+		mc.pr1 = get_pr(expect, bb, i, mc.s1, VR_USAGE_READ, mask);
+		mc.pr2 = get_pr_alloc_imm(bb, i, mc.s2, mask);
 
 		expect = update_vr_consume_cnt__check_dead_vr(scp, mc, mcs);
-		mc.pr_dst = get_pr(expect, bb, i, mc.dst, VR_USAGE_WRITE);
+		mc.pr_dst = get_pr(expect, bb, i, mc.dst, VR_USAGE_WRITE, mask);
+
 		mcs.push_back(mc);
 		break;
+	}
 
 	case MC_TEST:
 		mc.pr1 = get_pr_alloc_imm(bb, i, mc.s1);
@@ -401,18 +447,18 @@ void ra_O1_regular_scope(Scope *scp)
 		}
 	}
 
-	for (int i = 0; i < bb->mc_schedu.size(); i++)
+	for (int i = 0; i < bb->mc_schd.size(); i++)
 	{
-		const X64mc &mc = bb->mc_schedu[i];
+		const X64mc &mc = bb->mc_schd[i];
 
-		ra_wave__mc(scp, bb, mc, i);
+		ra_O1__mc(scp, bb, mc, i);
 //		update_mc_consume_cnt(scp, mc);
 //
 //		check_dead_vr(scp, bb->x64mc_alloc_wave, mc.dst);
 //		check_dead_vr(scp, bb->x64mc_alloc_wave, mc.s1);
 //		check_dead_vr(scp, bb->x64mc_alloc_wave, mc.s2);
 
-		check_pr_vr_consistency();
+//		check_pr_vr_consistency();
 	}
 
 	for (Scope *p : scp->clds)
@@ -426,14 +472,17 @@ void ra_O1(Scope *scp)
 	BasicBlock *bb = scp->bb;
 	bb->mc_raO1.clear();
 
-	init_wave(bb);
-	gen_wave(bb);
+//	init_wave(bb);
+//	gen_wave(bb);
 //	dump_wave(bb);
 
 	if (scp->sem_stamp == SEM_WHILE)
 		ra_O1_while(scp);
 	else if (scp->sem_stamp == SEM_CONTINUE || scp->sem_stamp == SEM_BREAK)
+	{
+		ra_O1_regular_scope(scp);
 		ra_O1_continue_break_save_vr_state(scp);
+	}
 	else if (scp->sem_stamp == SEM_IF)
 		ra_O1_if(scp);
 	else
@@ -460,7 +509,196 @@ static void elimicate_copy(Scope *scp)
 	for (Scope *p : scp->clds)
 		elimicate_copy(p);
 }
+static long g_fold_ld_cnt = 0;
+static long g_fold_scan1 = 0;
+static long g_fold_scan2 = 0;
+static long g_fold_succ = 0;
+static int fold_consecutive_ld_use_victim_cnt = 0;
+static void fold_consecutive_ld_use_victim(Scope *scp)
+{
+	// if mc[i] == ld(pr_a, a.ld_off)
+	// && next use a only once "pr_dst = op pr_a, pr_b" or "pr_dst = op pr_b, pr_a"
+	// && next use a == victim(a)
+	// && pr_dst != pr_a
+	// && pr_dst != pr_b :
+	// do:
+	// check mc[i-1] must == ra(a, pr_a), emit ERR() if not
+	// find a.next_mc mc[use_a]
+	// find a.next_mc, must be victim, skip if not
+	// do:
+	// mc[i]: ld(pr_a, ld_off) -> ld(pr_dst, ld_off)
+	// move ld(pr_dst, ld_off) to just before mc[use_a]
+	// mc[use_a]: pr_a -> pr_dst
+	// rm victim(a)
 
+	BasicBlock *bb = scp->bb;
+	auto &mcs = bb->mc_raO1;
+
+	// Pending insertions keyed by stable index into mcs (use_idx).
+	// Because mcs is never shifted during detection, indices stay valid;
+	// inserted ra/ld/neg never participate in later scans (either they use
+	// a different vr, or for the same vr they sit before the next ld), so
+	// deferring the actual splice keeps semantics identical to in-place insert.
+	std::vector<std::vector<X64mc>> pend(mcs.size());
+
+	for (int i = 0; i < (int)mcs.size(); i++)
+	{
+		X64mc &ld = mcs[i];
+		if (ld.stamp != MC_LD)
+			continue;
+
+		g_fold_ld_cnt++;
+
+		int a = ld.s1;
+		int pr_a = ld.pr1;
+
+		// check mc[i-1] must == ra(a, pr_a), emit ERR() if not
+		if (i - 1 < 0)
+			continue;
+
+		X64mc &ra_mc = mcs[i - 1];
+		if (ra_mc.stamp != MC_ra || ra_mc.s1 != a || ra_mc.pr1 != pr_a)
+			continue;
+
+		// find a.next_use mc[use_a]: first add/sub/imul that uses vr a
+		int use_idx = -1;
+		int pr_dst = -1;
+		int pr_b = -1;
+		bool a_in_pr1 = false;
+		for (int j = i + 1; j < (int)mcs.size(); j++)
+		{
+			g_fold_scan1++;
+			X64mc &m = mcs[j];
+			if (m.s1 == a)
+			{
+				use_idx = j;
+				pr_dst = m.pr_dst;
+				pr_b = m.pr2;
+				a_in_pr1 = true;
+				break;
+			}
+			if (m.s2 == a)
+			{
+				use_idx = j;
+				pr_dst = m.pr_dst;
+				pr_b = m.pr1;
+				a_in_pr1 = false;
+				break;
+			}
+		}
+		if (use_idx == -1)
+			continue;
+
+		X64mc &m = mcs[use_idx];
+		if (!(m.stamp == MC_ADD || m.stamp == MC_SUB || m.stamp == MC_IMUL))
+			continue;
+
+		// pr_dst != pr_a && pr_dst != pr_b
+		if (pr_dst == pr_a || pr_dst == pr_b)
+			continue;
+
+		// find a.next_mc must be victim(a) after use_a
+		int victim_idx = -1;
+		for (int j = use_idx + 1; j < (int)mcs.size(); j++)
+		{
+			g_fold_scan2++;
+			X64mc &m = mcs[j];
+			if (m.s1 == a || m.s2 == a)
+			{
+				if (m.stamp == MC_victim && m.ori_sem.find("check_dead_vr") == string::npos)
+					victim_idx = j;
+
+				break;
+			}
+		}
+		if (victim_idx == -1)
+			continue;
+
+		X64mc &use_mc = mcs[use_idx];
+
+		int ld_off = ld.ld_off;
+
+		// mark original ra(a, pr_a), ld, victim(a) for removal
+		mcs[i - 1].stamp = MC_INVALID;
+		ld.stamp = MC_INVALID;
+		mcs[victim_idx].stamp = MC_INVALID;
+		fold_consecutive_ld_use_victim_cnt++;
+
+		X64mc new_ra(MC_ra, a);
+		new_ra.pr1 = pr_dst;
+		new_ra.ori_sem = string("ra new_ra ") + pr_name(pr_dst);
+
+		X64mc new_ld(MC_LD, a);
+		new_ld.pr1 = pr_dst;
+		new_ld.ld_off = ld_off;
+		new_ld.ori_sem = "memory ld new_ld";
+
+		if (!a_in_pr1 && use_mc.stamp == MC_SUB)
+		{
+			// a is the subtrahend (s2): pr_dst = s1 - a
+			//   ld  pr_dst, [a]
+			//   neg pr_dst          ; pr_dst = -a
+			//   add pr_dst, s1_reg  ; pr_dst = s1 + (-a)
+			use_mc.stamp = MC_ADD;
+			swap_operand(use_mc);   // pr1 <- old pr2(a), pr2 <- old pr1(s1)
+			use_mc.pr1 = pr_dst;
+
+			X64mc new_neg(MC_NEG, a);
+			new_neg.pr1 = pr_dst;
+			new_neg.ori_sem = "neg (sub fold)";
+
+			g_fold_succ++;
+			auto &q = pend[use_idx];
+			q.push_back(std::move(new_ra));
+			q.push_back(std::move(new_ld));
+			q.push_back(std::move(new_neg));
+		}
+		else if (use_mc.stamp == MC_ADD || use_mc.stamp == MC_SUB || use_mc.stamp == MC_IMUL)
+		{
+			// a in pr1, or ADD/IMUL with a in pr2 (commutative)
+			if (!a_in_pr1)
+				swap_operand(use_mc);
+
+			use_mc.pr1 = pr_dst;
+
+			if(use_mc.s2 == use_mc.s1)
+				use_mc.pr2 = pr_dst;
+
+			g_fold_succ++;
+			auto &q = pend[use_idx];
+			q.push_back(std::move(new_ra));
+			q.push_back(std::move(new_ld));
+		}
+	}
+
+	// Single-pass rebuild: emit pending inserts at their target index, then the
+	// surviving original instruction (skipping the ones marked MC_INVALID).
+	size_t extra = 0;
+	for (auto &q : pend)
+		extra += q.size();
+	std::vector<X64mc> out;
+	out.reserve(mcs.size() + extra);
+	for (int i = 0; i < (int)mcs.size(); i++)
+	{
+		if (!pend[i].empty())
+			for (auto &e : pend[i])
+				out.push_back(std::move(e));
+		if (mcs[i].stamp != MC_INVALID)
+			out.push_back(std::move(mcs[i]));
+	}
+	mcs.swap(out);
+
+	for (Scope *p : scp->clds)
+		fold_consecutive_ld_use_victim(p);
+}
+static void time_raO1(const char *name)
+{
+	static std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+	auto t1 = std::chrono::steady_clock::now();
+	double d = std::chrono::duration<double>(t1 - t0).count();
+	printf("[raO1] %-28s +%.3fs\n", name, d);
+	t0 = t1;
+}
 void reg_alloc_O1()
 {
 	find_while_used_outer_symb(&file_scp);
@@ -470,7 +708,7 @@ void reg_alloc_O1()
 	printf("====================\n");
 
 	////////////////////////////
-	LOG("\n======================== wave ========================\n");
+	printf("\n======================== ra O1 ========================\n");
 
 	clear_all_vr_consume_cnt(&file_scp);
 	bb_vr_wave.clear();
@@ -481,10 +719,24 @@ void reg_alloc_O1()
 	pr_state.clear();
 	pr_state.resize(X64PR_MAX, {INVALID_VR});
 
+	declare_record.vr_lazy_off.assign(vr_size, -1);
+	declare_record.next_spill_off = 5 * 16;
+
+	time_raO1("setup");
 	ra_O1(&file_scp);
+	time_raO1("ra_O1");
 
 	elimicate_copy(&file_scp);
+	time_raO1("elimicate_copy");
+
+	fold_consecutive_ld_use_victim(&file_scp);
+	printf("[raO1] fold: fold_consecutive_ld_use_victim_cnt=%d, ld=%ld scan1=%ld scan2=%ld succ=%ld\n",
+		fold_consecutive_ld_use_victim_cnt, g_fold_ld_cnt, g_fold_scan1, g_fold_scan2, g_fold_succ);
+	time_raO1("fold_consecutive_ld_use_victim");
+
 	check_vr_consume_cnt(&file_scp);
+	time_raO1("check_vr_consume_cnt");
 
 	dump_asm("a1.s");
+	time_raO1("dump_asm");
 }

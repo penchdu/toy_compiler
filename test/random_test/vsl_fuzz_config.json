@@ -13,8 +13,8 @@
   },
   "generation": {
     "vars_min": 2,
-    "vars_max": 12,
-    "max_depth": 5,
+    "vars_max": 50,
+    "max_depth": 10,
     "statement_budget": 200,
     "tokens": {
       "if": true,
@@ -23,7 +23,7 @@
       "break": true,
       "continue": true
     },
-    "force_statements_after_break_continue": true,
+    "force_statements_after_break_continue": false,
     "random_control_placement_probability": 0.25
   }
 }

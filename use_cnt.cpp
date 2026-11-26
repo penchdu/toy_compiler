@@ -22,9 +22,9 @@ vector<ScopeUsedOuterSymb> while_cond_body_use_outer_symb;
 void reset_scope_symb_consume_cnt(Scope *scp, int value)
 {
 	BasicBlock *bb = scp->bb;
-	for (int i = 0; i < bb->mc_schedu.size(); i++)
+	for (int i = 0; i < bb->mc_schd.size(); i++)
 	{
-		const X64mc &mc = bb->mc_schedu[i];
+		const X64mc &mc = bb->mc_schd[i];
 		update_vr_consume_cnt(scp, mc.s1, value);
 		update_vr_consume_cnt(scp, mc.s2, value);
 		check_pr_vr_consistency();
@@ -191,7 +191,7 @@ static void _gen_use_cnt(Scope *scp)
 	scp->reference_cnt_in_bb.clear();
 	scp->reference_cnt_in_bb.resize(vr_size);
 
-	for (auto &tac : bb->tacO1)
+	for (auto &tac : bb->tac_O1)
 	{
 		switch (tac.op)
 		{
@@ -258,7 +258,7 @@ static void check_while_used_outer_symb(Scope *scp)
 {
 	BasicBlock *bb = scp->bb;
 
-	for (auto &mc : bb->mcO1)
+	for (auto &mc : bb->mc_O1)
 	{
 		switch (mc.stamp)
 		{

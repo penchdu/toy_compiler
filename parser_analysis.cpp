@@ -219,6 +219,7 @@ static void sem_analysis_named_var(Scope *scp)
 {
 	assert(scp->bb == 0);
 	scp->bb = new BasicBlock;
+	scp->bb->scp = scp;
 
 	for (Ast *p : scp->asts)
 		trace_ast_up_down__named_variable_declare(p);
@@ -227,7 +228,7 @@ static void sem_analysis_named_var(Scope *scp)
 		sem_analysis_named_var(cld);
 }
 
-///////////////////////////////////////////////////////////////////////////////////
+//////////////////////////////////////////////////////////////////////////////////////////////////////
 
 //static void increase_use_cnt(Ast *p)
 //{
@@ -387,8 +388,6 @@ static int get_var_ssa_vr(Ast *p)
 
 static void case_save_return_down_up(Ast *p)
 {
-	LOG("%s", p->tk.src.c_str());
-
 	Scope *func = p->scope;
 	while (func && func->sem_stamp != SEM_FUNC_DEFINE)
 		func = func->parent;
@@ -511,6 +510,27 @@ static void sem_analysis_gen_vr(Scope *scp)
 {
 //	LOG("scp %s", scp->name.c_str());
 
+	if(scp->sem_stamp == SEM_CONTINUE || scp->sem_stamp == SEM_BREAK)
+	{
+
+		Scope *parent = scp;
+
+		while (1)
+		{
+			vector<Symbol*> &outer_symb_table = parent->outer_symb_table;
+			for (int i = 0; i < outer_symb_table.size(); i++)
+			{
+				Symbol *symb = outer_symb_table[i];
+				scp->copy_ssa_list.push_back(symb->out_base_vr);
+				scp->copy_ssa_list.push_back(symb->ssa.back());
+			}
+
+			if (parent->sem_stamp == SEM_WHILE)
+				break;
+			parent = parent->parent;
+		}
+	}
+
 	for (Ast *p : scp->asts)
 		trace_ast_down_up_gen_vr(p);
 
@@ -524,5 +544,5 @@ void sem_analysis()
 //	dump_ast();
 
 	sem_analysis_gen_vr(&file_scp);
-	dump_ast();
+//	dump_ast();
 }

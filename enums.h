@@ -16,7 +16,7 @@
 #define STR(x) #x
 
 #define ERR(fmt, ...) do{ \
-    fprintf((FILE*)stderr, "%s %d, error: " fmt "\n", __FUNCTION__, __LINE__ , ##__VA_ARGS__); \
+    fprintf((FILE*)stderr, "%s %s %d, error: " fmt "\n",  __FILE__, __FUNCTION__, __LINE__ , ##__VA_ARGS__); \
     exit(1);	\
 }while(0)
 

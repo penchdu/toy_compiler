@@ -10,14 +10,14 @@ int test(int dummy) {
     int i = 100;
 
     while (i > 0) {
-        a = (a + b) / 2;
-        b = (b + c) / 2;
-        c = (c + d) / 2;
-        d = (d + e) / 2;
-        e = (e + f) / 2;
-        f = (f + g) / 2;
-        g = (g + h) / 2;
-        h = (h + a) / 2;
+        a = (a + b) - 2;
+        b = (b + c) - 2;
+        c = (c + d) - 2;
+        d = (d + e) - 2;
+        e = (e + f) - 2;
+        f = (f + g) - 2;
+        g = (g + h) - 2;
+        h = (h + a) - 2;
         i = i - 1;
     }
 

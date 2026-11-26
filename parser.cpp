@@ -12,7 +12,6 @@
 Scope file_scp;
 Scope *current_scope_pointer;
 int scope_id = 0;
-//int scope_depth = 0;
 bool in_func_define = 0;
 
 Ast* parse_expr_with_paren();
@@ -71,22 +70,6 @@ void exit_current_scope()
 	current_scope_pointer = current_scope_pointer->parent;
 	assert(current_scope_pointer && current_scope_pointer->is_virtual == false);
 }
-//Scope* new_brother_scp(bool is_virtual)
-//{
-//	Scope *parent = cur_scp->parent;
-//	assert(parent);
-//	assert(parent->is_virtual_scope == false);
-//
-//	Scope *p = new Scope;
-//	parent->clds.push_back(p);
-//	p->parent = parent;
-//	p->is_virtual_scope = is_virtual;
-//	p->id = scope_id++;
-//	p->name = "b" + std::to_string(p->id);
-//
-//	cur_scp = p;
-//	return p;
-//}
 
 Ast* new_ast_node(Token t)
 {
@@ -211,7 +194,7 @@ void case_tk_return()
 		|| (current_scope_pointer->is_virtual && current_scope_pointer->parent == func))
 	{
 		Token tk = tokens.peek();
-		LOG("last_ret: %s", tk.src.c_str());
+//		LOG("last_ret: %s", tk.src.c_str());
 
 		if(tk.stamp == TK_BRACE_R)
 			return;
@@ -649,7 +632,6 @@ void parser()
 	parse_file__gen_ast();
 
 //	sweep_dead_virtual_scope(&file_scp);
-//	dump_ast();
-
+	dump_ast();
 }
 

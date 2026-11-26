@@ -359,9 +359,6 @@ int lexer(FILE *fp)
 		tokens.append(tk);
 	}
 
-	bool dump_token = 1;
-	if (dump_token)
-		tokens.dump();
-
+//	tokens.dump();
 	return 0;
 }

@@ -79,7 +79,7 @@ MachineCodeStamp op_to_jmp_mc[] = {
     [OP_TEST] = MC_JE,
 };
 
-Mc2mc fake_cmp_mc_to_real_mc[] = {
+CmpToCmp fake_cmp_mc_to_real_mc[] = {
     [MC_CMP_E] = {MC_CMP, MC_SET_E},
     [MC_CMP_NE] = {MC_CMP, MC_SET_NE},
     [MC_CMP_L] = {MC_CMP, MC_SET_L},
@@ -178,13 +178,13 @@ static void gen_mc(Scope *scp, Optimize_level level)
 	vector<X64mc> *mcs = 0;
 	if(level == O0)
 	{
-		tacs = &bb->tacO0;
-		mcs = &bb->mcO0;
+		tacs = &bb->tac_O0;
+		mcs = &bb->mc_O0;
 	}
 	else if(level == O1)
 	{
-		tacs = &bb->tacO1;
-		mcs = &bb->mcO1;
+		tacs = &bb->tac_O1;
+		mcs = &bb->mc_O1;
 	}
 
 	X64mc mc;
@@ -310,11 +310,11 @@ void dump_mc(Scope *scp, string mc_list_name)
 
 	vector<X64mc> *mc_list;
 	if (mc_list_name == "O0")
-		mc_list = &bb->mcO0;
+		mc_list = &bb->mc_O0;
 	else if (mc_list_name == "O1")
-		mc_list = &bb->mcO1;
+		mc_list = &bb->mc_O1;
 	else if (mc_list_name == "O1_schedu")
-		mc_list = &bb->mc_schedu;
+		mc_list = &bb->mc_schd;
 	else
 		ERR("%s", mc_list_name.c_str());
 
@@ -410,8 +410,8 @@ void machine_code_O0()
 {
 	gen_mc(&file_scp, O0);
 
-//	PRINT_ASM_HEAD("\n========== mc O0 ==========");
-//	dump_mc(&file_scp, "O0");
+	PRINT_ASM_HEAD("\n========== mc O0 ==========");
+	dump_mc(&file_scp, "O0");
 }
 void machine_code_O1()
 {

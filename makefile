@@ -5,7 +5,7 @@ CXX := $(CCACHE) clang++
 
 # 2. 编译与链接参数
 # -fsanitize=address 
-CXXFLAGS = -std=c++20 -O0 -g -MMD -MP \
+CXXFLAGS = -std=c++20 -O2 -g -MMD -MP \
 	-Wall \
 	-Wconstant-logical-operand \
 	-Wtautological-compare \

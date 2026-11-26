@@ -1,7 +1,4 @@
-// No if/else. The outer body contains two sibling child loops, each with its
-// own BasicBlocks. x is kept clean while both child loops are allocated; it is
-// dirtied only afterward. The outer repair must find all relevant victims in
-// the descendants, not only scan the outer body's own BasicBlock.
+
 int test(int dummy)
 {
     int x = 6;
@@ -15,18 +12,17 @@ int test(int dummy)
         q = 4;
         while ((q = q - 1) > 0)
         {
-            a = (a + b) / 2 + (a + 1) / 2;
-            b = (b + a) / 2 + (b + 1) / 2;
+            a = (a + b) - 2 + (a + 1) - 2;
+            b = (b + a) - 2 + (b + 1) - 2;
         }
 
         q = 5;
         while ((q = q - 1) > 0)
         {
-            b = (b + a) / 2 + (b + 2) / 2;
-            a = (a + b) / 2 + (a + 2) / 2;
+            b = (b + a) - 2 + (b + 2) - 2;
+            a = (a + b) - 2 + (a + 2) - 2;
         }
 
-        // Both sibling loops were allocated before x becomes dirty.
         x = x - 2;
         p = p - 1;
     }

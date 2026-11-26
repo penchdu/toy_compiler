@@ -33,5 +33,5 @@ build/
 **/test_result/
 **/.gcc_ref/
 **/fuzz_failures/
-
-vsc_test
+__pycache__
+test/random_test/vsc

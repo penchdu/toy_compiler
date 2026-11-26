@@ -9,14 +9,59 @@
 #include "x64_back_end.h"
 #include "basic_block.h"
 
+static bool is_callee_saved_pr_raw(int pr)
+{
+	switch (pr)
+	{
+	case EBX:
+	case R12D:
+	case R13D:
+	case R14D:
+	case R15D:
+		return true;
+	}
+
+	return false;
+}
+
+bool is_callee_saved_pr(int pr)
+{
+	return is_callee_saved_pr_raw(pr);
+}
+
+bool need_prologue_save_pr(const vector<X64mc> &mcs, int pr)
+{
+	if (!is_callee_saved_pr_raw(pr))
+		return false;
+
+	for (const X64mc &mc : mcs)
+	{
+		if (mc.pr1 != pr && mc.pr2 != pr && mc.pr_dst != pr)
+			continue;
+
+		if (mc.stamp == MC_ra)
+			return true;
+	}
+
+	return false;
+}
+
 const char* pr_name(int pr)
 {
 	switch (pr)
 	{
-	case EDI:
-		return "edi";
+	case EAX:
+		return "eax";
 	case ECX:
 		return "ecx";
+	case EDX:
+		return "edx";
+	case EBX:
+		return "ebx";
+	case ESI:
+		return "esi";
+	case EDI:
+		return "edi";
 	case R8D:
 		return "r8d";
 	case R9D:
@@ -25,8 +70,14 @@ const char* pr_name(int pr)
 		return "r10d";
 	case R11D:
 		return "r11d";
-//	case R15D:
-//		return "r15d";
+	case R12D:
+		return "r12d";
+	case R13D:
+		return "r13d";
+	case R14D:
+		return "r14d";
+	case R15D:
+		return "r15d";
 	case PR_IMM:
 		return "pr_imm";
 	}
@@ -35,14 +86,59 @@ const char* pr_name(int pr)
 	return 0;
 }
 
-const char* pr_name_byte(int pr)
+const char* pr_name_64(int pr)
 {
 	switch (pr)
 	{
+	case EAX:
+		return "rax";
+	case ECX:
+		return "rcx";
+	case EDX:
+		return "rdx";
+	case EBX:
+		return "rbx";
+	case ESI:
+		return "rsi";
 	case EDI:
-		return "dil";
+		return "rdi";
+	case R8D:
+		return "r8";
+	case R9D:
+		return "r9";
+	case R10D:
+		return "r10";
+	case R11D:
+		return "r11";
+	case R12D:
+		return "r12";
+	case R13D:
+		return "r13";
+	case R14D:
+		return "r14";
+	case R15D:
+		return "r15";
+	}
+
+	ERR("no 64 bit register");
+	return 0;
+}
+
+const char* pr_name_byte(int pr){
+	switch (pr)
+	{
+	case EAX:
+		return "al";
 	case ECX:
 		return "cl";
+	case EDX:
+		return "dl";
+	case EBX:
+		return "bl";
+	case ESI:
+		return "sil";
+	case EDI:
+		return "dil";
 	case R8D:
 		return "r8b";
 	case R9D:
@@ -51,10 +147,14 @@ const char* pr_name_byte(int pr)
 		return "r10b";
 	case R11D:
 		return "r11b";
-//	case R15D:
-//		return "r15b";
-//	case EBX:
-//		return "bl";
+	case R12D:
+		return "r12b";
+	case R13D:
+		return "r13b";
+	case R14D:
+		return "r14b";
+	case R15D:
+		return "r15b";
 	}
 
 	ERR("no byte register");
@@ -64,7 +164,7 @@ const char* pr_name_byte(int pr)
 vector<VrState> vr_state;
 vector<PrState> pr_state(X64PR_MAX, {INVALID_VR});
 
-extern Mc2mc fake_cmp_mc_to_real_mc[];
+extern CmpToCmp fake_cmp_mc_to_real_mc[];
 
 const char* pr_name_asm(int pr, int vr)
 {
@@ -80,6 +180,7 @@ const char* pr_name_asm(int pr, int vr)
 
 void spill_vr(
     enum Optimize_level method,
+    Scope *scp,
     vector<VrState> &vr_st,
     vector<PrState> &pr_st,
     int vr, vector<X64mc> &mcs,
@@ -121,6 +222,7 @@ void spill_vr(
 		X64mc mc(MC_ST, vr);
 		mc.pr1 = (int) pr;
 		mc.ori_sem = string("memory spill ") + _tag;
+		mc.st_off = (method == O0) ? vr_off(vr) : declare_record.get_vr_off_O1(vr, scp);
 		mcs.push_back(mc);
 	}
 
@@ -132,7 +234,7 @@ void spill_vr(
 
 static void spill_vr(int vr, vector<X64mc> &mcs)
 {
-	spill_vr(O0, vr_state, pr_state, vr, mcs);
+	spill_vr(O0, nullptr, vr_state, pr_state, vr, mcs);
 }
 static void spill_vr(const X64mc &mc, vector<X64mc> &mcs)
 {
@@ -151,11 +253,15 @@ static void spill_vr(const X64mc &mc, vector<X64mc> &mcs)
 		spill_vr(mc.s2, mcs);
 }
 
-int get_pr_O0()
+static int get_pr_O0(int expect_pr, int reserved_pr_mask)
 {
+	if (expect_pr != X64PR_MAX && pr_state[expect_pr].vr == INVALID_VR
+	    && !(reserved_pr_mask & (1 << expect_pr)))
+		return expect_pr;
+
 	for (int i = 0; i < X64PR_MAX; i++)
 	{
-		if (pr_state[i].vr == INVALID_VR)
+		if (pr_state[i].vr == INVALID_VR && !(reserved_pr_mask & (1 << i)))
 			return i;
 	}
 
@@ -165,10 +271,12 @@ int get_pr_O0()
 
 //int (*func_get_pr)();
 int get_pr(enum Optimize_level method,
+    Scope *scp,
 	int expect,
     vector<X64mc> &mcs, BasicBlock *bb, int mc_idx,
     int vr, int u,
-    bool alloc_immediate)
+    bool alloc_immediate,
+    int reserved_pr_mask)
 {
 	Ast *p = declare_record.ast[vr];
 	if (p->sem_stamp == SEM_IMMEDIATE)
@@ -196,14 +304,22 @@ int get_pr(enum Optimize_level method,
 	assert(u != VR_USAGE_INVALID);
 	bool need_load = 0;
 
+	int cur_pr = vr_state[vr].pr;
+	if (cur_pr >= 0 && cur_pr < X64PR_MAX
+	    && (reserved_pr_mask & (1 << cur_pr)))
+	{
+		spill_vr(method, scp, vr_state, pr_state, vr, mcs, " reserved_pr");
+	}
+
 	if (vr_state[vr].pr == X64PR_MAX)
 	{
 		int pr = X64PR_MAX;
 
 		if (method == O0)
-			pr = get_pr_O0();
+			pr = get_pr_O0(expect, reserved_pr_mask);
 		else if (method == O1)
-			pr = get_pr_max_next_use(bb, mc_idx, expect);
+			pr = get_pr_max_next_use(bb, mc_idx, expect, reserved_pr_mask);
+//			pr = get_pr_wave(bb, mc_idx, expect, reserved_pr_mask);
 		else
 			ERR();
 
@@ -257,6 +373,7 @@ int get_pr(enum Optimize_level method,
 			X64mc mc(MC_LD, vr);
 			mc.pr1 = vr_state[vr].pr;
 			mc.ori_sem = "memory ld";
+			mc.ld_off = (method == O0) ? vr_off(vr) : declare_record.get_vr_off_O1(vr, scp);
 			mcs.push_back(mc);
 
 			// TODO ld is not dirty
@@ -269,23 +386,25 @@ int get_pr(enum Optimize_level method,
 
 int get_pr_alloc_imm(
     enum Optimize_level method,
+    Scope *scp,
     vector<X64mc> &mcs,
-    BasicBlock *bb, int mc_idx, int vr)
+    BasicBlock *bb, int mc_idx, int vr,
+    int reserved_pr_mask)
 {
 	Ast *p = declare_record.ast[vr];
 	if (p->sem_stamp == SEM_IMMEDIATE)
-		return get_pr(method, X64PR_MAX, mcs, bb, mc_idx, vr, VR_USAGE_READ, true);
+		return get_pr(method, scp, X64PR_MAX, mcs, bb, mc_idx, vr, VR_USAGE_READ, true, reserved_pr_mask);
 
-	return get_pr(method, X64PR_MAX, mcs, bb, mc_idx, vr, VR_USAGE_READ);
+	return get_pr(method, scp, X64PR_MAX, mcs, bb, mc_idx, vr, VR_USAGE_READ, false, reserved_pr_mask);
 }
 
-static int get_pr(BasicBlock *bb, int vr, int u)
+static int get_pr(BasicBlock *bb, int vr, int u, int reserved_pr_mask = 0, int expect = X64PR_MAX)
 {
-	return get_pr(O0, X64PR_MAX, bb->mc_raO0, bb, -1, vr, u);
+	return get_pr(O0, nullptr, expect, bb->mc_raO0, bb, -1, vr, u, false, reserved_pr_mask);
 }
-static int get_pr_alloc_imm(BasicBlock *bb, int vr)
+static int get_pr_alloc_imm(BasicBlock *bb, int vr, int reserved_pr_mask = 0)
 {
-	return get_pr_alloc_imm(O0, bb->mc_raO0, bb, -1, vr);
+	return get_pr_alloc_imm(O0, nullptr, bb->mc_raO0, bb, -1, vr, reserved_pr_mask);
 }
 
 static void ra_O0(Scope *scp)
@@ -313,9 +432,9 @@ static void ra_O0(Scope *scp)
 		}
 	}
 
-	for (int i = 0; i < bb->mcO0.size(); i++)
+	for (int i = 0; i < bb->mc_O0.size(); i++)
 	{
-		X64mc mc = bb->mcO0[i];
+		X64mc mc = bb->mc_O0[i];
 		MachineCodeStamp mc_stamp = mc.stamp;
 
 		switch (mc_stamp)
@@ -348,9 +467,14 @@ static void ra_O0(Scope *scp)
 			break;
 
 		case MC_DIV:
-			mc.pr1 = get_pr(bb, mc.s1, VR_USAGE_READ);
-			mc.pr2 = get_pr_alloc_imm(bb, mc.s2);
-			mc.pr_dst = get_pr(bb, mc.dst, VR_USAGE_WRITE);
+			if (pr_state[EAX].vr != INVALID_VR)
+				spill_vr(pr_state[EAX].vr, mcs);
+			if (pr_state[EDX].vr != INVALID_VR)
+				spill_vr(pr_state[EDX].vr, mcs);
+
+			mc.pr1 = get_pr(bb, mc.s1, VR_USAGE_READ, (1 << EAX) | (1 << EDX));
+			mc.pr2 = get_pr_alloc_imm(bb, mc.s2, (1 << EAX) | (1 << EDX));
+			mc.pr_dst = get_pr(bb, mc.dst, VR_USAGE_WRITE, (1 << EAX) | (1 << EDX));
 
 			mcs.push_back(mc);
 			spill_vr(mc, mcs);
@@ -423,7 +547,24 @@ static void print_asm_sem(FILE *fp, X64mc &mc)
 #define PRINT_ASM_HEAD(fmt, ...) fprintf(fp, fmt "\n", ##__VA_ARGS__)
 #define PRINT_ASM(fmt, ...) _asm_len = 8 + fprintf(fp, "\t" fmt , ##__VA_ARGS__)
 
-static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
+static void collect_saved_pr(const Scope *scp, const string &asm_file, vector<int> &saved_pr)
+{
+	const vector<X64mc> &mcs = (asm_file == "a0.s") ? scp->bb->mc_raO0 : scp->bb->mc_raO1;
+
+	for (int pr = 0; pr < X64PR_MAX; pr++)
+	{
+		if (!need_prologue_save_pr(mcs, pr))
+			continue;
+
+		if (std::find(saved_pr.begin(), saved_pr.end(), pr) == saved_pr.end())
+			saved_pr.push_back(pr);
+	}
+
+	for (Scope *p : scp->clds)
+		collect_saved_pr(p, asm_file, saved_pr);
+}
+
+static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file, vector<int> &saved_pr)
 {
 //	LOG("scp: %s", scp->name.c_str());
 	if (scp->sem_stamp == SEM_FUNC_DEFINE)
@@ -432,13 +573,20 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 		PRINT_ASM_HEAD(".globl %s \n", scp->name.c_str());
 		PRINT_ASM_HEAD("%s:", scp->name.c_str());
 
-		int rsp_off = declare_record.offset;
+		int rsp_off = (asm_file == "a1.s") ? declare_record.next_spill_off : declare_record.offset;
 		align16(rsp_off);
 		//	printf("vreg.offset %d, rsp_of %d\n", vreg.offset, rsp_of);
+
 		PRINT_ASM("push rbp \n");
 		PRINT_ASM("mov rbp, rsp \n");
 		PRINT_ASM("sub rsp, %d \n\n", rsp_off);
 
+		for (int pr : saved_pr)
+		{
+			PRINT_ASM("push %s \n", pr_name_64(pr));
+		}
+		if (saved_pr.size() % 2)
+			PRINT_ASM("sub rsp, 8 \n");
 	}
 	//////////////////////////////////////////////////
 
@@ -484,7 +632,8 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 
 		case MC_LD:
 			PRINT_ASM("%s %s, dword ptr [rbp - %d]", mc_info[stamp].code,
-			    pr_name_asm(mc.pr1, mc.s1), vr_off(mc.s1));
+			    pr_name_asm(mc.pr1, mc.s1),
+			    mc.ld_off);
 			print_asm_sem(fp, mc);
 			break;
 
@@ -496,7 +645,8 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 
 		case MC_ST:
 			PRINT_ASM("%s dword ptr [rbp - %d], %s ", mc_info[stamp].code,
-			    vr_off(mc.s1), pr_name_asm(mc.pr1, mc.s1));
+			    mc.st_off,
+			    pr_name_asm(mc.pr1, mc.s1));
 			print_asm_sem(fp, mc);
 			break;
 
@@ -532,7 +682,8 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 			PRINT_ASM("mov eax, %s \n", pr_name_asm(mc.pr1, mc.s1));
 			PRINT_ASM("cdq \n");
 			PRINT_ASM("idiv %s \n", pr_name_asm(mc.pr2, mc.s2));
-			PRINT_ASM("mov %s, eax", pr_name_asm(mc.pr_dst, mc.dst));
+			if (mc.pr_dst != EAX)
+				PRINT_ASM("mov %s, eax", pr_name_asm(mc.pr_dst, mc.dst));
 			print_asm_sem(fp, mc);
 			break;
 
@@ -592,13 +743,19 @@ static void dump_bb_asm(FILE *fp, Scope *scp, const string &asm_file)
 	}
 
 	for (Scope *p : scp->clds)
-		dump_bb_asm(fp, p, asm_file);
+		dump_bb_asm(fp, p, asm_file, saved_pr);
 
 	//////////////////////////////////////////////////
 
 	if (scp->sem_stamp == SEM_FUNC_DEFINE)
 	{
 		PRINT_ASM_HEAD("\n\n.L_return:");
+		if (saved_pr.size() % 2)
+			PRINT_ASM("add rsp, 8 \n");
+		for (int i = (int) saved_pr.size() - 1; i >= 0; i--)
+		{
+			PRINT_ASM("pop %s \n", pr_name_64(saved_pr[i]));
+		}
 		PRINT_ASM("mov rsp, rbp \n");
 		PRINT_ASM("pop rbp \n");
 		PRINT_ASM("ret \n\n");
@@ -621,7 +778,10 @@ void dump_asm(const string &asm_file)
 //
 //	PRINT_ASM_HEAD(".section .text");
 
-	dump_bb_asm(fp, &file_scp, asm_file);
+	vector<int> saved_pr;
+	collect_saved_pr(&file_scp, asm_file, saved_pr);
+
+	dump_bb_asm(fp, &file_scp, asm_file, saved_pr);
 	fclose(fp);
 }
 #undef PRINT_ASM_HEAD
@@ -633,5 +793,4 @@ void reg_alloc_O0()
 	vr_state.resize(vr_size);
 
 	ra_O0(&file_scp);
-	dump_asm("a0.s");
 }
