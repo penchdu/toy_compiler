@@ -19,25 +19,25 @@ RATE_STEP=${3:-1}
 SWEEP_KEY=schedu_score_s1s2_rate
 
 # ---------- source file locations (Windows shared drive) ----------
-SRC_VSC=$ROOT_DIR/vsc/build/vsc
-SRC_CFG=$ROOT_DIR/vsc/score_config.txt
+SRC_VSC=$ROOT_DIR/../build/vsc
+SRC_CFG=$ROOT_DIR/../score_config.txt
 CASE_SUBDIR=case_outer_loop2
 SRC_CASE_DIR=$SCRIPT_DIR/$CASE_SUBDIR
 SRC_RESULT_DIR=$SRC_CASE_DIR/result
 
 # ---------- create isolated temp dir under /home/x and copy dependencies ----------
 WORK=/home/x/sweep_$(date +%Y%m%d_%H%M%S)_$$
-W_SCRIPT_DIR=$WORK/vsc_test/time_compare
+W_SCRIPT_DIR=$WORK/vsc/vsc_test/time_compare
 W_CASE_DIR=$W_SCRIPT_DIR/$CASE_SUBDIR
-W_CFG=$WORK/vsc_test/vsc/score_config.txt
+W_CFG=$WORK/vsc/score_config.txt
 W_RESULT_DIR=$W_CASE_DIR/result
 TMPDIR=$WORK/sweep_tmp
 
 cleanup() { rm -rf $WORK; }
 trap cleanup EXIT
 
-mkdir -p $WORK/vsc_test/vsc/build $W_SCRIPT_DIR $W_CASE_DIR
-cp $SRC_VSC $WORK/vsc_test/vsc/build/vsc   || { echo "[ERR] copy vsc failed" >&2; exit 1; }
+mkdir -p $WORK/vsc/build $W_SCRIPT_DIR $W_CASE_DIR
+cp $SRC_VSC $WORK/vsc/build/vsc   || { echo "[ERR] copy vsc failed" >&2; exit 1; }
 cp $SRC_CFG $W_CFG                        || { echo "[ERR] copy score_config.txt failed" >&2; exit 1; }
 cp $SCRIPT_DIR/asm_compare.sh $W_SCRIPT_DIR/ || { echo "[ERR] copy asm_compare.sh failed" >&2; exit 1; }
 cp $SCRIPT_DIR/gen_all_asm.sh $W_SCRIPT_DIR/ || { echo "[ERR] copy gen_all_asm.sh failed" >&2; exit 1; }

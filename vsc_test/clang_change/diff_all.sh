@@ -3,8 +3,8 @@
 set -e
 trap 'echo "[FAIL] line $LINENO: $BASH_COMMAND" >&2' ERR
 
-REPO_DIR="$HOME/workspace/vsc_test/clang-20.1.8"
-DIFF_DIR="/mnt/d/workspace/vsc_test/clang_change"
+REPO_DIR="$HOME/workspace/vsc/vsc_test/clang-20.1.8"
+DIFF_DIR="/mnt/d/workspace/vsc/vsc_test/clang_change"
 DST="$DIFF_DIR/clang_diff"
 
 cd "$REPO_DIR"

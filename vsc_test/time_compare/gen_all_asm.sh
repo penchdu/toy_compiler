@@ -29,7 +29,7 @@ fi
 [[ -f $TMP_DIR ]] && rm $TMP_DIR
 mkdir -p $TMP_DIR
 
-VSC=$ROOT_DIR/vsc/build/vsc
+VSC=$ROOT_DIR/../build/vsc
 COUNT_DIR=$TMP_DIR/count
 mkdir -p $COUNT_DIR
 
@@ -93,7 +93,7 @@ for case in $(ls -v $case_file_dir/*.c); do
             if [[ -f $sf && ! $sf -nt $VSC ]]; then
                 need=1
             fi
-            score_cfg=$ROOT_DIR/vsc/score_config.txt
+            score_cfg=$ROOT_DIR/../score_config.txt
             if [[ -f $sf && -f $score_cfg && ! $sf -nt $score_cfg ]]; then
                 need=1
             fi
@@ -173,7 +173,7 @@ for case in $(ls -v $case_file_dir/*.c); do
                 fi
                 ;;
             vsc_O1)
-                cp $ROOT_DIR/vsc/score_config.txt $out/score_config.txt
+                cp $ROOT_DIR/../score_config.txt $out/score_config.txt
                 vsc_err=$(cd $out && $VSC $case  >/dev/null)
                 rm -f $out/a0.s
                 if [[ -f $out/a1.s ]]; then

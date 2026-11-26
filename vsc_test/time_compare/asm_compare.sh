@@ -48,8 +48,8 @@ ROOT_DIR=$(cd $SCRIPT_DIR/.. && pwd)
 CASE_DIR=$SCRIPT_DIR/$case_subdir
 ASM_TMP=$CASE_DIR/asm_compare_tmp
 
-VSC=$ROOT_DIR/vsc/build/vsc
-SCORE_CFG=$ROOT_DIR/vsc/score_config.txt
+VSC=$ROOT_DIR/../build/vsc
+SCORE_CFG=$ROOT_DIR/../score_config.txt
 
 CMP_BASE=clang18
 CMP_VSC=vsc_O1
