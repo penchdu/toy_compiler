@@ -533,184 +533,173 @@ int test(int x)
 ======b0=0  parent=0====== SEM_FILE_SCOPE
 
     ======test=1  parent=0====== SEM_FUNC_DEFINE
-    symbol: i 1
-    symbol: a 3
-    symbol: b 5
-    symbol: c 7
-    symbol: %0 0
-    symbol: %2 2
-    symbol: %4 4
-    symbol: %6 6
-    symbol: %26 26
-    symbol: %27 27
-    symbol: %28 28
+    symbol: x %0
     ast:
-    └── [del INT]
-        └── [var i %1]
+    └── [del TYPE_INT]
+        └── [var x %0]
     ast:
-    └── [OP_ASSIGN %1]
-        ├── [var i %1]
-        └── [num 5 %0]
+    └── [del TYPE_INT]
+        └── [var i]
     ast:
-    └── [del INT]
-        └── [var a %3]
+    └── [OP_ASSIGN %-1]
+        ├── [var i]
+        └── [num 5]
     ast:
-    └── [OP_ASSIGN %3]
-        ├── [var a %3]
-        └── [num 0 %2]
+    └── [del TYPE_INT]
+        └── [var a]
     ast:
-    └── [del INT]
-        └── [var b %5]
+    └── [OP_ASSIGN %-1]
+        ├── [var a]
+        └── [num 0]
     ast:
-    └── [OP_ASSIGN %5]
-        ├── [var b %5]
-        └── [num 1 %4]
+    └── [del TYPE_INT]
+        └── [var b]
     ast:
-    └── [del INT]
-        └── [var c %7]
+    └── [OP_ASSIGN %-1]
+        ├── [var b]
+        └── [num 1]
     ast:
-    └── [OP_ASSIGN %7]
-        ├── [var c %7]
-        └── [num 2 %6]
+    └── [del TYPE_INT]
+        └── [var c]
+    ast:
+    └── [OP_ASSIGN %-1]
+        ├── [var c]
+        └── [num 2]
 
         ======.L_b2_while=2  parent=1====== SEM_WHILE
 
-            ======.L_b3_while2_cond=3  parent=2====== SEM_WHILE_COND out=28  in=26 
-            symbol: %8 8
-            symbol: %9 9
-            symbol: %10 10
-            symbol: %11 11
+            ======.L_b3_while2_cond=3  parent=2====== SEM_WHILE_COND out=32  in=30 8 
             ast:
-            └── [OP_CMP_LE %11]
-                ├── [OP_ASSIGN %1]
-                │   ├── [var i %1]
-                │   └── [OP_SUB %10]
-                │       ├── [var i %1]
-                │       └── [num 1 %9]
-                └── [num 0 %8]
+            └── [OP_CMP_LE %-1]
+                ├── [OP_ASSIGN %-1]
+                │   ├── [var i]
+                │   └── [OP_SUB %-1]
+                │       ├── [var i]
+                │       └── [num 1]
+                └── [num 0]
 
             ======.L_b4_while2_body=4  parent=2====== SEM_WHILE_BODY
-            symbol: %12 12
-            symbol: %24 24
-            symbol: %25 25
             ast:
-            └── [OP_ASSIGN %3]
-                ├── [var a %3]
-                └── [OP_ADD %12]
-                    ├── [var a %3]
-                    └── [var i %1]
+            └── [OP_ASSIGN %-1]
+                ├── [var a]
+                └── [OP_ADD %-1]
+                    ├── [var a]
+                    └── [var i]
 
                 ======.L_b5_if5=5  parent=4====== SEM_IF
 
-                    ======.L_b6_if5_cond=6  parent=5====== SEM_IF_cond out=11
-                    symbol: %13 13
-                    symbol: %14 14
+                    ======.L_b6_if5_cond=6  parent=5====== SEM_IF_cond out=13
                     ast:
-                    └── [OP_CMP_NE %14]
-                        ├── [var i %1]
-                        └── [num 3 %13]
+                    └── [OP_CMP_NE %-1]
+                        ├── [var i]
+                        └── [num 3]
 
                     ======.L_b7_if5_then=7  parent=5====== SEM_IF_then
-                    symbol: %15 15
-                    symbol: %16 16
                     ast:
-                    └── [OP_ASSIGN %5]
-                        ├── [var b %5]
-                        └── [OP_ADD %15]
-                            ├── [var b %5]
-                            └── [var a %3]
+                    └── [OP_ASSIGN %-1]
+                        ├── [var b]
+                        └── [OP_ADD %-1]
+                            ├── [var b]
+                            └── [var a]
 
                         ======.L_b8_while2_continue=8  parent=7====== SEM_CONTINUE out=3 virtual
 
-                        ======.L_b9=9  parent=7====== SEM_LABEL virtual
+                        ======.L_b9_SEM_bb_terminate=9  parent=7====== SEM_bb_terminate virtual
+
+                        ======.L_b10=10  parent=7====== SEM_UNNAMED_SCOPE virtual
+
+                        ======.L_b11=11  parent=7====== SEM_UNNAMED_SCOPE virtual
                         ast:
-                        └── [OP_ASSIGN %3]
-                            ├── [var a %3]
-                            └── [num 100 %16]
+                        └── [OP_ASSIGN %-1]
+                            ├── [var a]
+                            └── [num 100]
 
-                        ======.L_b10=10  parent=7====== SEM_LABEL out=13 virtual
+                        ======.L_b12_then7_tail=12  parent=7====== SEM_UNNAMED_SCOPE out=15 virtual
 
-                    ======.L_b11_if5_else=11  parent=5====== SEM_IF_else  in=6 
-                    symbol: %17 17
+                    ======.L_b13_if5_else=13  parent=5====== SEM_IF_else  in=6 
                     ast:
-                    └── [OP_ASSIGN %7]
-                        ├── [var c %7]
-                        └── [OP_ADD %17]
-                            ├── [var c %7]
-                            └── [var i %1]
+                    └── [OP_ASSIGN %-1]
+                        ├── [var c]
+                        └── [OP_ADD %-1]
+                            ├── [var c]
+                            └── [var i]
 
-                        ======.L_b12=12  parent=11====== SEM_LABEL out=13 virtual
+                        ======.L_b14_else13_tail=14  parent=13====== SEM_UNNAMED_SCOPE out=15 virtual
 
-                    ======.L_b13_if5_tail=13  parent=5====== SEM_LABEL  in=10 12  virtual
+                    ======.L_b15_if5_tail=15  parent=5====== SEM_UNNAMED_SCOPE  in=12 14  virtual
 
-                ======.L_b15_if15=15  parent=4====== SEM_IF
+                ======.L_b16=16  parent=4====== SEM_UNNAMED_SCOPE virtual
 
-                    ======.L_b16_if15_cond=16  parent=15====== SEM_IF_cond out=21
-                    symbol: %18 18
-                    symbol: %19 19
+                ======.L_b17_if17=17  parent=4====== SEM_IF
+
+                    ======.L_b18_if17_cond=18  parent=17====== SEM_IF_cond out=25
                     ast:
-                    └── [OP_CMP_NE %19]
-                        ├── [var i %1]
-                        └── [num 2 %18]
+                    └── [OP_CMP_NE %-1]
+                        ├── [var i]
+                        └── [num 2]
 
-                    ======.L_b17_if15_then=17  parent=15====== SEM_IF_then
-                    symbol: %20 20
-                    symbol: %21 21
-                    symbol: %22 22
+                    ======.L_b19_if17_then=19  parent=17====== SEM_IF_then
                     ast:
-                    └── [OP_ASSIGN %5]
-                        ├── [var b %5]
-                        └── [OP_ADD %21]
-                            ├── [var b %5]
-                            └── [num 10 %20]
+                    └── [OP_ASSIGN %-1]
+                        ├── [var b]
+                        └── [OP_ADD %-1]
+                            ├── [var b]
+                            └── [num 10]
 
-                        ======.L_b18_while2_break=18  parent=17====== SEM_BREAK out=28 virtual
+                        ======.L_b20_while2_break=20  parent=19====== SEM_BREAK out=32 virtual
 
-                        ======.L_b19=19  parent=17====== SEM_LABEL virtual
+                        ======.L_b21_SEM_bb_terminate=21  parent=19====== SEM_bb_terminate virtual
+
+                        ======.L_b22=22  parent=19====== SEM_UNNAMED_SCOPE virtual
+
+                        ======.L_b23=23  parent=19====== SEM_UNNAMED_SCOPE virtual
                         ast:
-                        └── [OP_ASSIGN %7]
-                            ├── [var c %7]
-                            └── [num 200 %22]
+                        └── [OP_ASSIGN %-1]
+                            ├── [var c]
+                            └── [num 200]
 
-                        ======.L_b20=20  parent=17====== SEM_LABEL out=24 virtual
+                        ======.L_b24_then19_tail=24  parent=19====== SEM_UNNAMED_SCOPE out=28 virtual
 
-                    ======.L_b21_if15_else=21  parent=15====== SEM_IF_else  in=16 
-                    symbol: %23 23
+                    ======.L_b25_if17_else=25  parent=17====== SEM_IF_else  in=18 
                     ast:
-                    └── [OP_ASSIGN %3]
-                        ├── [var a %3]
-                        └── [OP_ADD %23]
-                            ├── [var a %3]
-                            └── [var c %7]
+                    └── [OP_ASSIGN %-1]
+                        ├── [var a]
+                        └── [OP_ADD %-1]
+                            ├── [var a]
+                            └── [var c]
 
-                        ======.L_b22=22  parent=21====== SEM_LABEL out=24 virtual
+                        ======.L_b26_else25_tail=26  parent=25====== SEM_UNNAMED_SCOPE out=28 virtual
 
-                    ======.L_b24_if15_tail=24  parent=15====== SEM_LABEL  in=20 22  virtual
+                    ======.L_b27=27  parent=17====== SEM_UNNAMED_SCOPE virtual
 
-                ======.L_b25=25  parent=4====== SEM_LABEL virtual
+                    ======.L_b28_if17_tail=28  parent=17====== SEM_UNNAMED_SCOPE  in=24 26  virtual
+
+                ======.L_b29=29  parent=4====== SEM_UNNAMED_SCOPE virtual
                 ast:
-                └── [OP_ASSIGN %7]
-                    ├── [var c %7]
-                    └── [OP_ADD %25]
-                        ├── [var c %7]
-                        └── [num 1 %24]
+                └── [OP_ASSIGN %-1]
+                    ├── [var c]
+                    └── [OP_ADD %-1]
+                        ├── [var c]
+                        └── [num 1]
 
-                ======.L_b26_while2_body_tail=26  parent=4====== SEM_LABEL out=3 virtual
+                ======.L_b30_while2_body_tail=30  parent=4====== SEM_UNNAMED_SCOPE out=3 virtual
 
-            ======.L_b28_while2_tail=28  parent=2====== SEM_LABEL  in=3  virtual
+            ======.L_b31=31  parent=2====== SEM_UNNAMED_SCOPE virtual
 
-        ======.L_b29=29  parent=1====== SEM_LABEL virtual
+            ======.L_b32_while2_tail=32  parent=2====== SEM_UNNAMED_SCOPE  in=3 20  virtual
+
+        ======.L_b33=33  parent=1====== SEM_UNNAMED_SCOPE virtual
         ast:
-        └── [save-ret(return) %28]
-            └── [OP_ADD %28]
-                ├── [OP_ADD %27]
-                │   ├── [OP_ADD %26]
-                │   │   ├── [var a %3]
-                │   │   └── [var b %5]
-                │   └── [var c %7]
-                └── [var i %1]
+        └── [OP_SAVE_RET_VALUE %-1]
+            └── [OP_ADD %-1]
+                ├── [OP_ADD %-1]
+                │   ├── [OP_ADD %-1]
+                │   │   ├── [var a]
+                │   │   └── [var b]
+                │   └── [var c]
+                └── [var i]
 
-        ======.L_b30_jmp_to_ret=30  parent=1====== SEM_LABEL out=32
+        ======.L_b34=34  parent=1====== SEM_UNNAMED_SCOPE virtual
 
 =========================
 
@@ -751,87 +740,134 @@ spill every register use
 test:
 	push rbp 
 	mov rbp, rsp 
-	sub rsp, 128 
+	sub rsp, 80 
 
-	mov r10d, 5                            #assign, i %2, 5 %1  cyc 0
-	mov r11d, 0                            #assign, a %4, 0 %3  cyc 0
-	mov r12d, 1                            #assign, b %6, 1 %5  cyc 1
-	mov r13d, 2                            #assign, c %8, 2 %7  cyc 1
+	push rbx 
+	sub rsp, 8 
+	                                       #ra eax i=%2
+	mov eax, 5                             #assign, i=%2 5=%1, cyc 0
+	                                       #ra ecx a=%4
+	mov ecx, 0                             #assign, a=%4 0=%3, cyc 1
+	                                       #ra edx b=%6
+	mov edx, 1                             #assign, b=%6 1=%5, cyc 2
+	                                       #ra ebx c=%8
+	mov ebx, 2                             #assign, c=%8 2=%7, cyc 3
 
 .L_b3_while2_cond:
-	sub r10d, 1                            #sub, i %2, i %2, 1 %10  cyc 0
-	cmp r10d, 0                            #cmple, > %12, i %2, 0 %9  cyc 1
-	jle .L_b30_while2_tail 
+	                                       #ra esi i=%12
+	mov esi, eax                           #sub, i=%12 i=%2 1=%10, cyc 0
+	sub esi, 1                             #sub, i=%12 i=%2 1=%10, cyc 0
+	cmp esi, 0                             #cmple, %13=%13 i=%12 0=%9, cyc 2
+	                                       #victim  check_dead_vr, esi i=%12
+	mov eax, esi                           #cp_ssa, i=%2 i=%12, cyc 3
+	jle .L_b32_while2_tail 
 
 .L_b4_while2_body:
-	add r11d, r10d                         #add, a %4, a %4, i %2  cyc 0
+	                                       #ra esi a=%15
+	mov esi, ecx                           #add, a=%15 a=%4 i=%2, cyc 0
+	add esi, eax                           #add, a=%15 a=%4 i=%2, cyc 0
 
 .L_b6_if5_cond:
-	cmp r10d, 3                            #cmpne, == %15, i %2, 3 %14  cyc 0
-	jne .L_b12_if5_else 
+	cmp eax, 3                             #cmpne, %17=%17 i=%2 3=%16, cyc 0
+	jne .L_b13_if5_else 
 
 .L_b7_if5_then:
-	add r12d, r11d                         #add, b %6, b %6, a %4  cyc 0
+	                                       #ra r8d b=%19
+	mov r8d, edx                           #add, b=%19 b=%6 a=%15, cyc 0
+	add r8d, esi                           #add, b=%19 b=%6 a=%15, cyc 0
 
 .L_b8_while2_continue:
+	                                       #victim  check_dead_vr, r8d b=%19
+	mov edx, r8d                           #cp_ssa, b=%6 b=%19, cyc 0
+	mov ecx, esi                           #cp_ssa, a=%4 a=%15, cyc 1
+	                                       #victim  while recover, esi a=%15
 	jmp .L_b3_while2_cond 
 
-.L_b10:
-	jmp .L_b14_if5_tail 
+.L_b11:
+	jmp .L_b15_if5_tail 
 
-.L_b12_if5_else:
-	add r13d, r10d                         #add, c %8, c %8, i %2  cyc 0
-	jmp .L_b14_if5_tail 
+.L_b13_if5_else:
+	                                       #ra r8d c=%23
+	mov r8d, ebx                           #add, c=%23 c=%8 i=%2, cyc 0
+	add r8d, eax                           #add, c=%23 c=%8 i=%2, cyc 0
 
-.L_b14_if5_tail:
+.L_b14_else13_tail:
+	                                       #victim  check_dead_vr, r8d c=%23
+	mov ebx, r8d                           #cp_ssa, c=%8 c=%23, cyc 0
+	jmp .L_b15_if5_tail 
 
-.L_b17_if16_cond:
-	cmp r10d, 2                            #cmpne, == %20, i %2, 2 %19  cyc 0
-	jne .L_b23_if16_else 
+.L_b15_if5_tail:
 
-.L_b18_if16_then:
-	add r12d, 10                           #add, b %6, b %6, 10 %21  cyc 0
+.L_b18_if17_cond:
+	cmp eax, 2                             #cmpne, %25=%25 i=%2 2=%24, cyc 0
+	jne .L_b25_if17_else 
 
-.L_b19_while2_break:
-	jmp .L_b30_while2_tail 
+.L_b19_if17_then:
+	                                       #ra r8d b=%28
+	mov r8d, edx                           #add, b=%28 b=%6 10=%26, cyc 0
+	add r8d, 10                            #add, b=%28 b=%6 10=%26, cyc 0
 
-.L_b21:
-	jmp .L_b26_if16_tail 
+.L_b20_while2_break:
+	                                       #victim  check_dead_vr, r8d b=%28
+	mov edx, r8d                           #cp_ssa, b=%6 b=%28, cyc 0
+	mov ecx, esi                           #cp_ssa, a=%4 a=%15, cyc 1
+	                                       #victim  while recover, esi a=%15
+	jmp .L_b32_while2_tail 
 
-.L_b23_if16_else:
-	add r11d, r13d                         #add, a %4, a %4, c %8  cyc 0
-	jmp .L_b26_if16_tail 
+.L_b23:
+	jmp .L_b28_if17_tail 
 
-.L_b26_if16_tail:
+.L_b25_if17_else:
+	                                       #ra r8d a=%32
+	mov r8d, esi                           #add, a=%32 a=%15 c=%8, cyc 0
+	add r8d, ebx                           #add, a=%32 a=%15 c=%8, cyc 0
 
-.L_b27:
-	add r13d, 1                            #add, c %8, c %8, 1 %25  cyc 0
+.L_b26_else25_tail:
+	                                       #victim  check_dead_vr, r8d a=%32
+	mov esi, r8d                           #cp_ssa, a=%15 a=%32, cyc 0
+	jmp .L_b28_if17_tail 
+
+.L_b28_if17_tail:
+
+.L_b29:
+	                                       #ra r8d c=%35
+	mov r8d, ebx                           #add, c=%35 c=%8 1=%33, cyc 0
+	add r8d, 1                             #add, c=%35 c=%8 1=%33, cyc 0
+
+.L_b30_while2_body_tail:
+	                                       #victim  check_dead_vr, esi a=%15
+	mov ecx, esi                           #cp_ssa, a=%4 a=%15, cyc 0
+	                                       #victim  check_dead_vr, r8d c=%35
+	mov ebx, r8d                           #cp_ssa, c=%8 c=%35, cyc 1
 	jmp .L_b3_while2_cond 
 
-.L_b30_while2_tail:
+.L_b32_while2_tail:
 
-.L_b31:
-	                                       #victim, a r11d check_dead_vr, a %4  cyc -1
-	                                       #victim, b r12d check_dead_vr, b %6  cyc -1
-	add r11d, r12d                         #add, + %27, a %4, b %6  cyc 0
-	                                       #victim, + r11d check_dead_vr, + %27  cyc -1
-	                                       #victim, c r13d check_dead_vr, c %8  cyc -1
-	add r11d, r13d                         #add, + %28, + %27, c %8  cyc 1
-	                                       #victim, + r11d check_dead_vr, + %28  cyc -1
-	                                       #victim, i r10d check_dead_vr, i %2  cyc -1
-	add r10d, r11d                         #add, + %29, i %2, + %28  cyc 2
-	                                       #victim, + r10d check_dead_vr, + %29  cyc -1
-	mov eax, r10d 
-	jmp .L_return 
+.L_b33:
+	                                       #victim  check_dead_vr, ecx a=%4
+	                                       #victim  check_dead_vr, edx b=%6
+	                                       #ra ecx %36=%36
+	add ecx, edx                           #add, %36=%36 a=%4 b=%6, cyc 0
+	                                       #victim  check_dead_vr, ecx %36=%36
+	                                       #victim  check_dead_vr, ebx c=%8
+	                                       #ra ecx %37=%37
+	add ecx, ebx                           #add, %37=%37 %36=%36 c=%8, cyc 2
+	                                       #victim  check_dead_vr, ecx %37=%37
+	                                       #victim  check_dead_vr, eax i=%2
+	                                       #ra ecx %38=%38
+	add ecx, eax                           #add, %38=%38 %37=%37 i=%2, cyc 4
+	                                       #victim  check_dead_vr, ecx %38=%38
+	mov eax, ecx 
 
 
 .L_return:
+	add rsp, 8 
+	pop rbx 
 	mov rsp, rbp 
 	pop rbp 
 	ret 
 
 .section .note.GNU-stack,"",@progbits
-
 
 
 
