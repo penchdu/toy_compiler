@@ -103,9 +103,9 @@ Current merge algorithm is too simple. an improve is: consider future VR use aft
 
 ### 2026.11.26
 
-- SSA form + SSA-based simple optimizations (constant/copy propagation, new `OP_COPY_SSA`)
+- crude SSA form + SSA-based simple optimizations (constant/copy propagation, new `OP_COPY_SSA`)
 
-  Copy-based SSA (no phi nodes): each variable keeps a `vector<int> ssa` version chain — assignment pushes a new vr, a read takes the latest. Writing an outer variable creates an inner SSA alias whose `out_base_vr` is the version visible on entry; scope exit and loop back-edges merge versions via `OP_COPY_SSA`.
+  Crude copy-based SSA (no phi nodes): each variable keeps a `vector<int> ssa` version chain — assignment pushes a new vr, a read takes the latest. Writing an outer variable creates an inner SSA alias whose `out_base_vr` is the version visible on entry; scope exit and loop back-edges merge versions via `OP_COPY_SSA`.
 
 - entry function takes one `int` parameter: `int test(int x)`
 - trimmed clang18
@@ -125,7 +125,7 @@ Current merge algorithm is too simple. an improve is: consider future VR use aft
 - [x] Control flow Scope manage / BasicBlock
 - [x] Symbol table
 - [ ] Liveness analysis
-- [x] SSA
+- [x] crude SSA
 - [x] basic optimize
 - [x] SSA-based simple optimize
 - [x] basic Semantic analysis
