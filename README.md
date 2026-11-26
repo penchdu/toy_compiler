@@ -328,11 +328,11 @@ trim clang-20.1.8 with `vsc_test\clang_change\clang_diff` first.
 
 using the scripts in vsc_test to do the compare, an example result of time_compare_outer_loop.sh is:
 
-- vs c18: the running time of vsc vs clang18
-- gcc_O0: gcc 13.3.0 with -O0
-- gcc_O2: gcc 13.3.0 with -O2
-- clang_O2: clang 20.1.2 with -O2
-- clang18: trimmed clang-20.1.8 with -O2
+- vs c18: runtime ratio of vsc-compiled vs clang18-compiled executables
+- gcc_O0: exec time of gcc 13.3.0 with -O0
+- gcc_O2: exec time of gcc 13.3.0 with -O2
+- clang_O2: exec time of clang 20.1.2 with -O2
+- clang18: exec time of trimmed clang-20.1.8 with -O2
 - *-asm: all-inst/store/load
 
 ```c
