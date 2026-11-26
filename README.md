@@ -333,6 +333,7 @@ using the scripts in vsc_test to do the compare, an example result of time_compa
 - gcc_O2: exec time of gcc 13.3.0 with -O2
 - clang_O2: exec time of clang 20.1.2 with -O2
 - clang18: exec time of trimmed clang-20.1.8 with -O2
+- vsc: exec time of vsc 01
 - *-asm: all-inst/store/load
 
 ```c
