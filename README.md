@@ -108,6 +108,9 @@ Current merge algorithm is too simple. an improve is: consider future VR use aft
 - trimmed clang18
 - compare generated asm & run-time speed vs gcc -O2 (`vsc_test/`)
 - updated instruction scheduling with magic numbers
+- shorten live range after scheduling (fewer spills)
+- fold consecutive load-use-victim in RA (cuts ~30% mov)
+- dead code elimination
 
 
 ## Project Status
