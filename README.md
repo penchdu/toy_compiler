@@ -107,7 +107,7 @@ Current merge algorithm is too simple. an improve is: consider future VR use aft
 - entry function takes one `int` parameter: `int test(int x)`
 - trimmed clang18
 - compare generated asm & run-time speed vs gcc -O2 (`vsc_test/`)
-
+- updated instruction scheduling with magic numbers
 
 
 ## Project Status
