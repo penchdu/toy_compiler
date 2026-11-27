@@ -786,7 +786,7 @@ test:
 ```
 
 
-## compare with clang18 and gcc
+## compare with clang(trimmed) and gcc
 
 I used AI to develop a few scripts to generate test-cases and to compare vsc against gcc/clang. The scripts are in vsc_test\time_compare.
 I chose clang-20.1.8 as the base and used AI to trim its algebraic expression simplification; the diff of the trimmed clang is in `vsc_test\clang_change\clang_diff`.
