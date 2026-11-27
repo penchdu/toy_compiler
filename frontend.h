@@ -393,6 +393,7 @@ extern int scope_id;
 extern vector<int> vr_use_cnt;
 extern vector<int> vr_consume_cnt;
 
+int callee_save_pr_cnt = 5;
 struct VrDeclareRecord
 {
 	int new_vr(Ast *p, int size = 4)
@@ -476,10 +477,10 @@ struct VrDeclareRecord
 
 	int id = -1;
 	vector<Ast*> ast;
-	int offset = 5 * 16;
+	int offset = callee_save_pr_cnt * 16;
 	vector<int> vr_off;
 	vector<int> vr_lazy_off;
-	int next_spill_off = 5 * 16;
+	int next_spill_off = callee_save_pr_cnt * 16;
 };
 extern VrDeclareRecord declare_record;
 #define vr_ast(vr) declare_record.ast[vr]

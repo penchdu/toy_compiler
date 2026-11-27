@@ -1,12 +1,9 @@
 #!/bin/bash
 
-# ============ 在这里配置要扫描的头文件 ============
 FILES=(
     "enums.h"
-    # 可以继续加: "parser.h" "semantic.h" ...
 )
 
-# ============ 下面不用改 ============
 for file in "${FILES[@]}"; do
     [ ! -f "$file" ] && echo "skip $file (not found)" && continue
     
@@ -66,7 +63,7 @@ for file in "${FILES[@]}"; do
             in_enum = 0
             next
         }
-        # 整行里有 = ，跳过这个 enum
+
         if ($0 ~ /=/) {
             has_assign = 1
         }
@@ -80,7 +77,6 @@ for file in "${FILES[@]}"; do
         num = split(line, parts, ",")
         for (i = 1; i <= num; i++) {
             p = parts[i]
-            # 有 = 说明是显式赋值别名，跳过这个名字
             if (index(p, "=") > 0) continue
             gsub(/[[:space:]]/, "", p)
             if (p != "") items[count++] = p
