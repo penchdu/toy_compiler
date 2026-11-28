@@ -789,8 +789,11 @@ test:
 ## compare with clang(trimmed) and gcc
 
 I used AI to develop a few scripts to generate test-cases and to compare vsc against gcc/clang. The scripts are in vsc_test\time_compare.
+
 I chose clang-20.1.8 as the base and used AI to trim its algebraic expression simplification; the diff of the trimmed clang is in `vsc_test\clang_change\clang_diff`.
+
 gcc was not trimmed at all.
+
 In simple single-BB arithmetic cases, vsc often looks better than trimmed-clang -O2 and gcc -O2.
 
 using the scripts in vsc_test/time_compare to do the compare, an example result of `time_compare_outer_loop.sh` is:
