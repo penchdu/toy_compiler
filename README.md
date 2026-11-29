@@ -70,7 +70,7 @@ It uses random seeds to generate programs with configurable variable counts, nes
 
 I ran it several times, testing 1,000 programs per run, with up to 140 variables, a maximum nesting depth of 30, and an AST statement budget of 320 per program. All tests passed.
 
-Reg-state merge for the back edge of while-body is implemented, without `spill all`. I think it is not an easy task.
+Reg-state merge for the back edge of while-body is implemented, it is a little complex.
 
 
 **`continue` and `break` register-state handling implemented.**
@@ -121,7 +121,6 @@ Current merge algorithm is too simple. an improve is: consider future VR use aft
 - [x] Symbol table
 - [ ] Liveness analysis
 - [x] crude SSA
-- [x] basic optimize
 - [x] SSA-based simple optimize
 - [x] basic Semantic analysis
 - [x] Three-address IR
