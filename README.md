@@ -789,7 +789,7 @@ test:
 
 I used AI to develop a few scripts to generate test-cases and to compare vsc against gcc/clang. The scripts are in vsc_test\time_compare.
 
-I chose clang-20.1.8 as the base and used AI to trim its algebraic expression simplification; the diff of the trimmed clang is in `vsc_test\clang_change\clang_diff`.
+I chose clang-20.1.8 as the base and used AI to trim its algebraic expression simplification; the diff of the trimmed clang is in `vsc_test\clang_change\clang_diff`. (clang-20.1.8 must be updated with the `diff` and compiled, and `CLANG_CC` in `clang18_env.sh` must be updated)
 
 gcc was not trimmed at all.
 
